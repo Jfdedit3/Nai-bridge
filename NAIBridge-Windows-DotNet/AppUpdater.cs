@@ -73,7 +73,7 @@ internal static class AppUpdater
 
         string local = string.IsNullOrWhiteSpace(CurrentSha) ? "(inconnue)" : CurrentSha[..Math.Min(7, CurrentSha.Length)];
         string remote = tag.Length > 7 ? tag[..7] : tag;
-        if (!string.IsNullOrWhiteSpace(CurrentSha) && tag.Contains(CurrentSha, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(CurrentSha) && (tag.Contains(CurrentSha, StringComparison.OrdinalIgnoreCase)||name.Contains(CurrentSha, StringComparison.OrdinalIgnoreCase)))
         {
             MessageBox.Show(owner, "Déjà à jour (" + local + ").", "Mise à jour", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
