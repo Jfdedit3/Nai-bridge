@@ -382,8 +382,8 @@ internal static class OllamaAssistant
                 if(!m.Success)continue;
                 var tags=SplitTags(m.Groups[2].Value);
                 if(m.Groups[1].Value.StartsWith("RE",StringComparison.OrdinalIgnoreCase)||m.Groups[1].Value.StartsWith("RET",StringComparison.OrdinalIgnoreCase))
-                    foreach(var t in tags) if(!t.Equals("NONE",StringComparison.OrdinalIgnoreCase)) remove.Add(t);
-                else foreach(var t in tags) if(!t.Equals("NONE",StringComparison.OrdinalIgnoreCase)&&!IsGarbageTag(t)) add.Add(t);
+                    foreach(var tag in tags) if(!tag.Equals("NONE",StringComparison.OrdinalIgnoreCase)) remove.Add(tag);
+                else foreach(var tag in tags) if(!tag.Equals("NONE",StringComparison.OrdinalIgnoreCase)&&!IsGarbageTag(tag)) add.Add(tag);
             }
             bool askedRemove=Regex.IsMatch(request,@"(?i)supprim|retir|enlev|vire|remove|delete");
             bool askedArtist=Regex.IsMatch(request,@"(?i)artist|artiste");
@@ -395,7 +395,7 @@ internal static class OllamaAssistant
                 if(seen.Add(tag)) result.Add(tag);
             }
             foreach(var tag in add) if(seen.Add(tag)) result.Add(tag);
-            if(result.Count==0) result.AddRange(SplitTags(cleaned).Where(t=>!IsGarbageTag(t)));
+            if(result.Count==0) result.AddRange(SplitTags(cleaned).Where(tag=>!IsGarbageTag(tag)));
             return string.Join(", ", result);
         }
         static IEnumerable<string> SplitTags(string? s){
