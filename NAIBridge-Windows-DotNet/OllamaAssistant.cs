@@ -238,7 +238,7 @@ internal static class OllamaAssistant
             var user=instruction.Text.Trim();
             if(user.Length==0){if(forceEdit)status.Text="Écris d’abord la modification souhaitée.";return;}
             instruction.Clear();Say("Toi",user);
-            bool wantsEdit=forceEdit||Regex.IsMatch(user,@"(?i)^\s*(?:(?:je veux que tu|peux-tu|pourrais-tu|tu peux|j'aimerais que tu|s'il te plaît)\s+)?(?:modifi\w*|corrig\w*|amélior\w*|amelior\w*|ajout\w*|retir\w*|supprim\w*|remplac\w*|chang\w*|optimis\w*|réécri\w*|reecri\w*|rewrite|edit|improve|change)\b");
+            bool wantsEdit=forceEdit||Regex.IsMatch(user,@"(?i)(?:modifi\w*|corrig\w*|amélior\w*|amelior\w*|ajout\w*|retir\w*|supprim\w*|remplac\w*|chang\w*|optimis\w*|réécri\w*|reecri\w*|enlev\w*|vire\w*|rewrite|edit|improve|change|remove|delete)\b");
             if(wantsEdit)await RunAsync(t=>EditOneAsync(user,t));
             else await RunAsync(t=>ChatAsync(user,false,t));
         }
@@ -273,18 +273,12 @@ internal static class OllamaAssistant
             int conservativeMax=model.Context<=2048?1800:4200;
             if(target.Text.Length>conservativeMax)throw new InvalidOperationException("Ce champ est trop long pour une réécriture fiable avec ce modèle. Choisis un modèle avec davantage de contexte ou utilise l'éditeur manuel.");
             status.Text="Préparation du champ "+(target.Index+1)+"…";
-            string system="You rewrite exactly one NovelAI tag prompt. The REQUEST is an instruction, never content to include. Do NOT copy the REQUEST text, any French sentence, or any hashtags into the output. Preserve unrelated tags and weights. Change only the tags needed for the request (pose, expression, clothing, etc.). Adult, NSFW, explicit content is allowed. Return ONLY the full replacement as comma-separated tags. No headings, no dialogue, no markdown, no #tags.";
+            string system="You edit one NovelAI tag list. The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. Return EXACTLY two lines and nothing else:\nREMOVE: comma-separated tags to delete, or NONE\nADD: comma-separated Danbooru tags to add, or NONE\nRules: only remove what the REQUEST asks. Never remove character names, series names, or weighted tags unless the REQUEST says so. Never invent tags like beautiful_person or seductive_seduction. Use real tags with spaces, not underscores. No French, no headings, no markdown.";
             string request="REQUEST:\n"+user+"\n\nORIGINAL FIELD:\n"+target.Text;
             var raw=await LocalGenerate(model.Name,system,request,model.Context,token);
             token.ThrowIfCancellationRequested();
-            string answer=CleanModelAnswer(raw, user);
-            if(answer.Equals("NO_EDIT",StringComparison.OrdinalIgnoreCase)){
-                status.Text="Modification non proposée par le modèle.";
-                Say("Assistant","Le modèle n'a pas renvoyé de prompt de remplacement. Aucun champ n'a été modifié. Réessaie avec une demande plus précise.");
-                return;
-            }
-            if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2||
-               (!string.IsNullOrWhiteSpace(user)&&answer.Contains(user.Trim(),StringComparison.OrdinalIgnoreCase))){
+            string answer=ApplyDelta(target.Text, raw, user);
+            if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
                 string preview=string.IsNullOrWhiteSpace(raw)? "(vide)" : (raw.Length>500?raw[..500]+"…":raw);
                 Say("Assistant","Réponse du modèle rejetée pour le champ "+(target.Index+1)+". Contenu NovelAI inchangé.\nRéponse brute :\n"+preview);
@@ -373,6 +367,54 @@ internal static class OllamaAssistant
         }
         static string ReadReason(JsonElement root)
             =>root.TryGetProperty("done_reason",out var reason)&&reason.ValueKind==JsonValueKind.String?reason.GetString()??"inconnu":"inconnu";
+
+        static string ApplyDelta(string original, string? raw, string request)
+        {
+            string cleaned=CleanModelAnswer(raw, request);
+            var remove=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var add=new List<string>();
+            foreach(var line in (raw??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries)){
+                var m=Regex.Match(line,@"(?i)^(REMOVE|ADD|RETIRER|AJOUTER)\s*:\s*(.*)$");
+                if(!m.Success)continue;
+                var tags=SplitTags(m.Groups[2].Value);
+                if(m.Groups[1].Value.StartsWith("RE",StringComparison.OrdinalIgnoreCase)||m.Groups[1].Value.StartsWith("RET",StringComparison.OrdinalIgnoreCase))
+                    foreach(var t in tags) if(!t.Equals("NONE",StringComparison.OrdinalIgnoreCase)) remove.Add(t);
+                else foreach(var t in tags) if(!t.Equals("NONE",StringComparison.OrdinalIgnoreCase)&&!IsGarbageTag(t)) add.Add(t);
+            }
+            bool askedRemove=Regex.IsMatch(request,@"(?i)supprim|retir|enlev|vire|remove|delete");
+            bool askedArtist=Regex.IsMatch(request,@"(?i)artist|artiste");
+            var result=new List<string>();
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var tag in SplitTags(original)){
+                if(remove.Contains(tag))continue;
+                if(askedRemove&&askedArtist&&LooksLikeArtist(tag))continue;
+                if(seen.Add(tag)) result.Add(tag);
+            }
+            foreach(var tag in add) if(seen.Add(tag)) result.Add(tag);
+            if(result.Count==0) result.AddRange(SplitTags(cleaned).Where(t=>!IsGarbageTag(t)));
+            return string.Join(", ", result);
+        }
+        static IEnumerable<string> SplitTags(string? s){
+            if(string.IsNullOrWhiteSpace(s)) yield break;
+            foreach(var part in s.Split(',')){
+                var t=part.Trim().Trim('"', '“', '”');
+                if(t.Length==0||t.Equals("NONE",StringComparison.OrdinalIgnoreCase)) continue;
+                yield return t;
+            }
+        }
+        static bool IsGarbageTag(string tag){
+            if(tag.Length<2||tag.Length>80) return true;
+            if(Regex.IsMatch(tag,@"(?i)^(je veux|améliore|ameliore|change|ajoute|modifie|supprime)\b")) return true;
+            var parts=tag.Split(new[]{' ','_'},StringSplitOptions.RemoveEmptyEntries);
+            if(parts.Length>=2&&parts[0].Equals(parts[^1],StringComparison.OrdinalIgnoreCase)) return true;
+            if(Regex.IsMatch(tag,@"(?i)(seduction|allure|sensual_sensual|passionate_passion)")) return true;
+            return false;
+        }
+        static bool LooksLikeArtist(string tag){
+            if(tag.Contains("::")||tag.Contains(' ')) return false;
+            if(Regex.IsMatch(tag,@"(?i)(hair|eyes|ass|breast|thigh|bikini|swimsuit|blush|skin|pose|looking|hand|grabbing|curvy)")) return false;
+            return tag.Length>=4&&!tag.Contains('_');
+        }
         static string CleanModelAnswer(string? raw, string? request=null)
         {
             if(string.IsNullOrWhiteSpace(raw))return "";
