@@ -390,7 +390,7 @@ internal static class OllamaAssistant
         async Task<string> LocalGenerate(string model,string system,string prompt,int context,CancellationToken token)
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromMinutes(8));
-            using var r=await local.PostAsJsonAsync("api/generate",new{model,system,prompt,stream=false,options=new{num_ctx=context,num_predict=512,temperature=0.3,repeat_penalty=1.15,repeat_last_n=128,top_p=0.9}},timeout.Token);
+            using var r=await local.PostAsJsonAsync("api/generate",new{model,system,prompt,stream=false,options=new{num_ctx=context,num_predict=Math.Min(2048,Math.Max(512,context/2)),temperature=0.3,repeat_penalty=1.15,repeat_last_n=128,top_p=0.9}},timeout.Token);
             r.EnsureSuccessStatusCode();
             using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(timeout.Token));
             string answer=d.RootElement.GetProperty("response").GetString()?.Trim()??"";
@@ -469,7 +469,7 @@ internal static class OllamaAssistant
             messages.Add(new{role="user",content});
             status.Text="Réflexion de "+model.Name+"…";
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromMinutes(8));
-            using var r=await local.PostAsJsonAsync("api/chat",new{model=model.Name,messages,stream=false,options=new{num_ctx=model.Context,num_predict=512,temperature=0.35,repeat_penalty=1.15,repeat_last_n=128,top_p=0.9}},timeout.Token);
+            using var r=await local.PostAsJsonAsync("api/chat",new{model=model.Name,messages,stream=false,options=new{num_ctx=model.Context,num_predict=1024,temperature=0.35,repeat_penalty=1.15,repeat_last_n=128,top_p=0.9}},timeout.Token);
             r.EnsureSuccessStatusCode();
             using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(timeout.Token));
             string answer=d.RootElement.GetProperty("message").GetProperty("content").GetString()?.Trim()??"";
