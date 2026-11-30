@@ -15,6 +15,7 @@ static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
+        if (!AgeConfirmation.ConfirmAccess()) return;
         Application.Run(new Bridge());
     }
 }
@@ -35,7 +36,26 @@ sealed class Bridge : Form
     public Bridge()
     {
         Text = "NAI Bridge"; Width = 1180; Height = 820; MinimumSize = new Size(640, 480);
-        BackColor = Color.FromArgb(23, 21, 26); Controls.Add(gallery);
+        BackColor = Color.FromArgb(23, 21, 26);
+        var menu = new MenuStrip { Dock = DockStyle.Top };
+        var access = new ToolStripMenuItem("Accès 18+");
+        var reset = new ToolStripMenuItem("Réinitialiser la confirmation et fermer");
+        reset.Click += (_, _) => {
+            if (MessageBox.Show(this, "Effacer la confirmation locale et fermer NAI Bridge ?", "Accès 18+", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            try { AgeConfirmation.Reset(); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Accès 18+", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            search?.Cancel();
+            Close();
+        };
+        access.DropDownItems.Add(reset); menu.Items.Add(access);
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, Padding = Padding.Empty };
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        shell.Controls.Add(menu, 0, 0);
+        shell.Controls.Add(gallery, 0, 1);
+        Controls.Add(shell);
+        MainMenuStrip = menu;
         Shown += async (_, _) => {
             try { await Initialize(); }
             catch (Exception e) { MessageBox.Show("Démarrage impossible : " + e.Message + "\nInstallez Microsoft Edge WebView2 Runtime.", "NAI Bridge"); }
