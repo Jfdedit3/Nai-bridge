@@ -242,13 +242,29 @@ sealed class Bridge : Form
     {
         if(studio is {IsDisposed:false}) {studio.Show();studio.Activate();return null;}
         studio=new Form{Text="NAI Bridge — NovelAI",Width=1200,Height=850};
-        novel=new WebView2{Dock=DockStyle.Fill};studio.Controls.Add(novel);studio.Show();
+        novel=new WebView2{Dock=DockStyle.Fill};
+        var toolbar=new ToolStrip { Dock=DockStyle.Top, GripStyle=ToolStripGripStyle.Hidden };
+        var ai=new ToolStripButton("✦ Assistant Ollama") { Enabled=false };
+        toolbar.Items.Add(ai);
+        toolbar.Items.Add(new ToolStripLabel("IA locale • prompts Danbooru • modèles • recherche web"));
+        var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=2, Margin=Padding.Empty, Padding=Padding.Empty };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        layout.Controls.Add(toolbar,0,0); layout.Controls.Add(novel,0,1); studio.Controls.Add(layout);
+        ai.Click+=async (_,_)=>{
+            ai.Enabled=false;
+            try { if(novel!=null && ready) await OllamaAssistant.OpenAsync(studio!,novel); }
+            catch(Exception ex) { MessageBox.Show(studio,ex.Message,"Assistant Ollama",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            finally { ai.Enabled=ready; }
+        };
+        studio.Show();
         await novel.EnsureCoreWebView2Async(environment);
         novel.CoreWebView2.NavigationStarting+=(_,e)=>{
-            ready=false;
+            ready=false; ai.Enabled=false;
             if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out var uri) || uri.Scheme!="https" || !(uri.Host=="novelai.net"||uri.Host.EndsWith(".novelai.net")))e.Cancel=true;
         };
-        novel.CoreWebView2.NavigationCompleted+=(_,e)=>ready=e.IsSuccess;
+        novel.CoreWebView2.NavigationCompleted+=(_,e)=>{ready=e.IsSuccess; ai.Enabled=ready;};
         studio.FormClosing+=(_,e)=>{if(!IsDisposed){e.Cancel=true;studio.Hide();}};
         novel.Source=new Uri("https://novelai.net/image");return null;
     }
