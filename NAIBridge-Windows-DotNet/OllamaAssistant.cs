@@ -394,7 +394,7 @@ internal static class OllamaAssistant
             }
             s=string.Join(", ",kept).Trim();
             s=Regex.Replace(s,@"\s*,\s*",", ");
-            s=Regex.Replace(s,",\s*,+",",");
+            s=Regex.Replace(s,@",\s*,+",",");
             return s.Trim(' ', ',');
         }
         async Task<string> LocalGenerate(string model,string system,string prompt,int context,CancellationToken token)
