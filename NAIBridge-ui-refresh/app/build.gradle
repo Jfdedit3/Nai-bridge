@@ -1,0 +1,7 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'fr.naibridge.app'
+ compileSdk 35
+  defaultConfig { applicationId 'fr.naibridge.app'; minSdk 26; targetSdk 35; versionCode 40; versionName '5.12' }
+ buildTypes { release { minifyEnabled false; signingConfig signingConfigs.debug } }
+}

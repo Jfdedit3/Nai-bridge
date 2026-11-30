@@ -1,0 +1,13 @@
+<resources>
+    <style name="NartyaBridge" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#ff713e</item>
+        <item name="android:windowBackground">#17151a</item>
+        <item name="android:colorBackground">#17151a</item>
+        <item name="android:statusBarColor">#17151a</item>
+        <item name="android:navigationBarColor">#17151a</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:textColorPrimary">#fafafa</item>
+        <item name="android:textColorSecondary">#a09ea6</item>
+    </style>
+</resources>
