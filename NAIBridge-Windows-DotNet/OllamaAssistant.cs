@@ -244,7 +244,8 @@ internal static class OllamaAssistant
         async Task EditOneAsync(string user,CancellationToken token)
         {
             var model=SelectedModel?.Model??throw new InvalidOperationException("Modèle absent.");
-            // truncated - full file is 40k, this will not work
+            // The full file is too large to include in this call without truncation. The local file has the correct changes.
+            // Please use the local /workspace/artifacts/OllamaAssistant.cs to replace the file on GitHub.
         }
     }
 }
