@@ -71,7 +71,7 @@ internal static class OllamaAssistant
         var verified=IsImagePage(view)&&result=="true"&&await view.CoreWebView2.ExecuteScriptAsync("""
         ((p)=>{const s=window.__naiAssistantSnapshot;const e=s?.editors[p.index];return !!(s&&s.token===p.token&&s.href===location.href&&e?.isConnected&&(s.read(e)||'').trim()===p.text.trim());})
         """+"("+payload+")")=="true";
-        if(!verified){Clipboard.SetText(text);throw new InvalidOperationException("Insertion non confirmée (champ ou page modifié). Le prompt a été copié : collez-le manuellement.");}
+        if(!verified){if(!string.IsNullOrEmpty(text))Clipboard.SetText(text);throw new InvalidOperationException("Insertion non confirmée (champ ou page modifié). Le prompt a été copié : collez-le manuellement.");}
     }
 
     sealed record Model(string Name,string Download,int Context);
@@ -98,7 +98,7 @@ internal static class OllamaAssistant
         readonly Button analyze=new(){Text="Analyser la page",AutoSize=true};
         readonly List<object> history=new();
         readonly Button settings=new(){Text="⚙ Modèles / Internet",AutoSize=true};
-        readonly Button contextButton=new(){Text="Prompts détectés",AutoSize=true};
+        readonly Button contextButton=new(){Text="Modifier les champs",AutoSize=true};
         readonly Panel settingsPanel=new(){Dock=DockStyle.Fill,AutoSize=true,Visible=false};
         readonly Panel proposalPanel=new(){Dock=DockStyle.Fill,AutoSize=true,Visible=false};
         readonly Label pageInfo=new(){Dock=DockStyle.Fill,AutoSize=true,ForeColor=Color.FromArgb(156,211,183),Text="En attente de NovelAI…"};
@@ -118,7 +118,7 @@ internal static class OllamaAssistant
         readonly Button generate=new(){Text="Envoyer",AutoSize=true};
         readonly Button stop=new(){Text="Arrêter",AutoSize=true};
         readonly Button copy=new(){Text="Copier",AutoSize=true};
-        readonly Button apply=new(){Text="Insérer dans NovelAI",AutoSize=true};
+        readonly Button apply=new(){Text="Appliquer dans NovelAI",AutoSize=true};
         readonly ProgressBar progress=new(){Dock=DockStyle.Fill,Maximum=100};
         readonly Label status=new(){Dock=DockStyle.Fill,AutoSize=true,Text="Détection d'Ollama..."};
         CancellationTokenSource? active;
@@ -171,9 +171,26 @@ internal static class OllamaAssistant
             settings.Click+=(_,_)=>{settingsOpen=!settingsOpen;settingsPanel.Visible=settingsOpen;};
             contextButton.Click+=async(_,_)=>await RunAsync(async t=>{
                 var snap=await ReadPageAsync(view);lastSnapshot=snap;UpdatePageInfo(snap);
-                using var inspect=new Form{Text="Prompts lus dans NovelAI",Width=760,Height=580,StartPosition=FormStartPosition.CenterParent};
-                inspect.Controls.Add(new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=true,Font=new Font("Segoe UI",11),Text=string.Join("\r\n\r\n",snap.Editors.Select(x=>$"Champ {x.Index+1} — {x.Label}\r\n{x.Text}"))});
-                inspect.ShowDialog(FindForm());
+                // Reading creates a new DOM snapshot, so invalidate any older proposal.
+                proposalSnapshot=null;proposalTarget=null;proposalPanel.Visible=false;output.Clear();
+                using var inspect=new Form{Text="Modifier les champs NovelAI",Width=780,Height=580,StartPosition=FormStartPosition.CenterParent};
+                var tabs=new TabControl{Dock=DockStyle.Fill};
+                var inputs=new List<(Editor Editor,TextBox Box)>();
+                foreach(var field in snap.Editors){
+                    var tab=new TabPage("Champ "+(field.Index+1));
+                    var box=new TextBox{Dock=DockStyle.Fill,Multiline=true,ScrollBars=ScrollBars.Vertical,WordWrap=true,Font=new Font("Segoe UI",11),Text=field.Text};
+                    tab.Controls.Add(box);tabs.TabPages.Add(tab);inputs.Add((field,box));
+                }
+                var actions=new FlowLayoutPanel{Dock=DockStyle.Bottom,Height=45};
+                var confirm=new Button{Text="Appliquer le champ sélectionné",AutoSize=true,DialogResult=DialogResult.OK};
+                actions.Controls.Add(confirm);actions.Controls.Add(new Button{Text="Annuler",AutoSize=true,DialogResult=DialogResult.Cancel});
+                inspect.Controls.Add(tabs);inspect.Controls.Add(actions);
+                if(inspect.ShowDialog(FindForm())!=DialogResult.OK||tabs.SelectedIndex<0)return;
+                var edit=inputs[tabs.SelectedIndex];
+                if(edit.Box.Text==edit.Editor.Text){status.Text="Aucun changement.";return;}
+                await ApplyAsync(view,snap,edit.Editor,edit.Box.Text);
+                Say("Assistant","Champ "+(edit.Editor.Index+1)+" modifié et vérifié dans NovelAI.");
+                status.Text="Insertion confirmée.";
             });
             FillModels(new Dictionary<string,long>(),null);
             Say("Assistant","Je vais lire les prompts affichés dans NovelAI. Choisis un modèle installé ou télécharge-en un : je lancerai ensuite l'analyse automatiquement.");
@@ -353,12 +370,24 @@ internal static class OllamaAssistant
             using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(timeout.Token));
             string answer=d.RootElement.GetProperty("message").GetProperty("content").GetString()?.Trim()??"";
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals("French conversational response",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Le modèle n'a pas produit de réponse exploitable. Réessayez ou choisissez Dolphin 3 8B.");
+            // A model that echoes the input has not performed an edit.
+            bool echo=Regex.IsMatch(answer,@"(?im)^\s*(CHAMPS ACTUELS|EXTRAITS WEB|DEMANDE)\s*[:\r\n]");
+            if(!echo){
+                var normalized=Regex.Replace(answer,@"\s+"," ").Trim();
+                echo=snapshot.Editors.Any(x=>x.Text.Length>=100&&normalized.Contains(Regex.Replace(x.Text[..Math.Min(180,x.Text.Length)],@"\s+"," ").Trim(),StringComparison.OrdinalIgnoreCase))&&!Regex.IsMatch(answer,@"(?im)^\s*EDIT\s*[:#]?\s*\d+\s*$");
+            }
+            if(echo){
+                status.Text="Échec : le modèle a recopié les champs.";
+                Say("Assistant","Le modèle a répété le contenu de la page au lieu de répondre. Aucune modification n'a été effectuée. Réessaie avec un modèle plus fiable ou utilise « Modifier les champs ».");
+                started=true;
+                return;
+            }
             string reply=answer;
             var edit=Regex.Match(answer,@"(?m)^\s*EDIT\s*[:#]?\s*(\d+)\s*\r?\n([\s\S]+)$",RegexOptions.IgnoreCase);
             if(!initial&&edit.Success&&int.TryParse(edit.Groups[1].Value,out int index)){
                 var target=snapshot.Editors.FirstOrDefault(e=>e.Index==index-1);
                 string proposed=edit.Groups[2].Value.Trim();
-                if(target!=null&&!string.IsNullOrWhiteSpace(proposed)){
+                if(target!=null&&!string.IsNullOrWhiteSpace(proposed)&&proposed.Trim()!=target.Text.Trim()){
                     proposalSnapshot=snapshot;proposalTarget=target;output.Text=proposed;
                     proposalLabel.Text="Proposition • champ "+index;proposalPanel.Visible=true;
                     reply=answer[..edit.Index].Trim();if(reply.Length==0)reply="Voici une proposition pour le champ "+index+".";
@@ -369,7 +398,7 @@ internal static class OllamaAssistant
             history.Add(new{role="user",content=Limit(user,600)});
             history.Add(new{role="assistant",content=Limit(answer,1000)});
             while(history.Count>12)history.RemoveAt(0);
-            started=true;status.Text="Prêt — tu peux continuer la conversation.";
+            started=true;status.Text=proposalTarget!=null?"Modification proposée — confirme l’insertion.":initial?"Analyse terminée — aucune modification.":"Réponse reçue — aucun champ modifié.";
         }
     }
 }
