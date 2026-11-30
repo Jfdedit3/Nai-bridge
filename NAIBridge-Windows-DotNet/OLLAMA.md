@@ -1,9 +1,3 @@
-# Assistant Ollama — Windows
+# Assistant Ollama conversationnel
 
-Installer Ollama depuis https://ollama.com/download. Lancer Ollama (ou `ollama serve` si le serveur n'est pas déjà actif). Dans NAI Bridge, ouvrir NovelAI puis le bouton Assistant Ollama.
-
-Le catalogue est limité aux quatre modèles Dolphin sélectionnés. Les tailles annoncées sont approximatives (bibliothèque Ollama); les tailles des modèles installés sont lues via /api/tags. Le téléchargement passe par /api/pull et affiche les octets des couches connues. Aucun modèle n'est téléchargé sans action de l'utilisateur.
-
-Modes : création, correction, négatif et traduction en tags anglais. Sélection explicite du champ NovelAI et aperçu modifiable. L'assistant n'envoie aucune commande de génération d'image. Les tags proposés ne sont pas systématiquement validés contre Danbooru.
-
-Recherche Internet facultative : clé personnelle Ollama Web Search (https://ollama.com/settings/keys) saisie dans la fenêtre ou variable locale OLLAMA_API_KEY ; sinon recherche Wikipédia anglophone. Le modèle propose une requête si le champ est vide. Chaque requête externe est confirmée, les sources sont affichées et les extraits servent de contexte non fiable. La clé n'est pas enregistrée ni envoyée au modèle. Aucune modification des secrets Rule34 ou du keystore Android.
+Ouvrir NovelAI depuis NAI Bridge : le panneau IA apparaît à droite par défaut. Installer et lancer Ollama localement. Sélectionner un modèle Dolphin ou le télécharger. L'analyse démarre dès que les champs de l'éditeur sont visibles et le modèle disponible. La conversation relit les champs à chaque message. Le modèle propose une modification dans une zone éditable, à insérer explicitement avec le bouton. Recherche Internet facultative via Ollama Web Search (clé personnelle) ou Wikipédia, avec confirmation des requêtes. Les longues entrées sont limitées par la fenêtre de contexte. Les champs sont détectés dans le DOM de l'éditeur, pas via une API officielle NovelAI. Aucune action automatique de génération d'image.
