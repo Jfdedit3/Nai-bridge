@@ -77,9 +77,13 @@ internal static class OllamaAssistant
     sealed record Model(string Name,string Download,int Context);
     static readonly Model[] Catalog={
         new("dolphin-phi:2.7b","1,6 Go",2048),
+        new("wizard-vicuna-uncensored:7b","3,8 Go",2048),
         new("dolphin-mistral:7b","4,1 Go",4096),
         new("dolphin-llama3:8b","4,7 Go",4096),
-        new("dolphin3:8b","4,9 Go",4096)
+        new("dolphin3:8b","4,9 Go",4096),
+        new("CognitiveComputations/dolphin-mistral-nemo:latest","7 Go",8192),
+        new("wizard-vicuna-uncensored:13b","7,4 Go",2048),
+        new("dolphin-mixtral:8x7b","26 Go",32768)
     };
     sealed record ModelItem(Model Model,long? Bytes)
     {
