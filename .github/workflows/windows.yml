@@ -67,7 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = "${{ github.sha }}"
+          $tag = "build-${{ github.run_number }}"
           $zip = Join-Path $env:RUNNER_TEMP 'NAI-Bridge-Windows-x64.zip'
           gh release delete $tag --repo ${{ github.repository }} --yes 2>$null
           gh release create $tag --repo ${{ github.repository }} --title "Build ${{ github.sha }}" --notes "Mise à jour automatique NAI Bridge." --latest $zip
