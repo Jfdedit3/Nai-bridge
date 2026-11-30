@@ -1,0 +1,39 @@
+NAI Bridge Windows x64 — version de test C#/.NET
+
+Lancez NAI-Bridge.exe sous Windows 10/11 x64.
+.NET est inclus. Aucun SDK ni compilation ne sont nécessaires.
+Si le moteur web manque, lancez MicrosoftEdgeWebview2Setup.exe :
+il télécharge et installe le runtime Microsoft WebView2.
+
+La clé API Rule34 est intégrée au build privé à partir des secrets GitHub Actions RULE34_API_KEY et RULE34_USER_ID.
+Recherche verrouillée NovelAI, filtres Tout/2D/3D, collecte de 50 PNG valides,
+métadonnées PNG texte/compressées/stealth, rejet des images modifiées signalées,
+favoris, sauvegarde du PNG original et import automatique dans NovelAI.
+Le logiciel ne lance jamais une génération automatiquement.
+
+Connectez-vous une première fois dans la fenêtre NovelAI.
+La session est conservée ; sa durée dépend de NovelAI.
+Attendez le chargement de l'éditeur avant d'utiliser Importer.
+L'application affiche une notification dans NovelAI pour confirmer l'import
+ou signaler une incompatibilité du site.
+
+Les données sont dans %LOCALAPPDATA%\NAIBridgeWindows.
+La recherche est séquentielle et peut être lente ; le compteur indique
+les PNG validés. Les images incompatibles sont ignorées.
+Exception : les posts dont le champ propriétaire Rule34 est exactement RedGod69
+ou minchillarmy (sans distinction majuscules/minuscules) peuvent apparaître malgré
+des indications img2img, inpaint, infill, outpaint, vibe ou références.
+La recherche reste verrouillée NovelAI et les exclusions de tags restent actives.
+Un PNG original avec métadonnées NovelAI lisibles et prompt reste nécessaire.
+Cette exception d'affichage ne garantit pas la reproductibilité dans NovelAI :
+l'import refuse toujours les images signalées non reproductibles par le site.
+Les curseurs de pagination ne sont pas conservés après fermeture.
+Le cache des PNG est conservé sans limite automatique.
+
+Compilation réussie sous Linux vers Windows x64.
+Fonctionnement réel de l'interface et import WebView2 pas encore testés sous Windows.
+Exécutable non signé : Windows SmartScreen peut afficher un avertissement.
+
+PRIVÉ : le binaire contient votre clé API, récupérable par analyse du fichier.
+GitHub Actions publie uniquement une archive 7z chiffrée AES-256 avec en-têtes protégés. Extrayez-la avec 7-Zip et WINDOWS_ARTIFACT_PASSWORD. Ne partagez pas l'exécutable ni le mot de passe.
+Pour compiler localement, copiez credentials.example.json vers credentials.local.json et renseignez vos identifiants. Ce dernier fichier est ignoré par Git.

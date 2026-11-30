@@ -20,4 +20,7 @@
     <EmbeddedResource Include="direct-import.js" />
     <EmbeddedResource Include="credentials.local.json" />
   </ItemGroup>
+  <Target Name="RequireLocalCredentials" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('credentials.local.json')" Text="Create credentials.local.json locally or use the GitHub Actions Windows workflow." />
+  </Target>
 </Project>

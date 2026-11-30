@@ -1,0 +1,68 @@
+name: Build Windows x64 (private credentials)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'NAIBridge-Windows-DotNet/**'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: NAIBridge-Windows-DotNet
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Configure private Rule34 credentials
+        env:
+          RULE34_USER_ID: ${{ secrets.RULE34_USER_ID }}
+          RULE34_API_KEY: ${{ secrets.RULE34_API_KEY }}
+          WINDOWS_ARTIFACT_PASSWORD: ${{ secrets.WINDOWS_ARTIFACT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:RULE34_USER_ID) -or $env:RULE34_USER_ID -notmatch '^[0-9]+$') { throw 'Set RULE34_USER_ID to your numeric account ID.' }
+          if ([string]::IsNullOrWhiteSpace($env:RULE34_API_KEY)) { throw 'Set RULE34_API_KEY.' }
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_ARTIFACT_PASSWORD) -or $env:WINDOWS_ARTIFACT_PASSWORD.Length -lt 16) { throw 'Set WINDOWS_ARTIFACT_PASSWORD to a strong password of at least 16 characters.' }
+          @{ user_id = $env:RULE34_USER_ID; api_key = $env:RULE34_API_KEY } | ConvertTo-Json -Compress | Set-Content -LiteralPath 'credentials.local.json' -Encoding utf8NoBOM
+      - name: Publish Windows application
+        run: |
+          dotnet publish NAIBridge.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/nai-publish"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
+      - name: Encrypt executable before uploading
+        env:
+          WINDOWS_ARTIFACT_PASSWORD: ${{ secrets.WINDOWS_ARTIFACT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          if (-not (Test-Path $sevenZip)) { throw '7-Zip not installed.' }
+          $archive = Join-Path $env:RUNNER_TEMP 'NAI-Bridge-Windows-x64.7z'
+          Push-Location "$env:RUNNER_TEMP/nai-publish"
+          try {
+            & $sevenZip a -t7z -mhe=on -p"$env:WINDOWS_ARTIFACT_PASSWORD" $archive '*'
+            if ($LASTEXITCODE -ne 0) { throw 'Encryption failed.' }
+            & $sevenZip t -p"$env:WINDOWS_ARTIFACT_PASSWORD" $archive
+            if ($LASTEXITCODE -ne 0) { throw 'Encrypted archive verification failed.' }
+          } finally { Pop-Location }
+      - name: Upload encrypted Windows archive only
+        uses: actions/upload-artifact@v4
+        with:
+          name: NAI-Bridge-Windows-x64
+          path: ${{ runner.temp }}/NAI-Bridge-Windows-x64.7z
+          if-no-files-found: error
+          retention-days: 7
+      - name: Clean up private files
+        if: always()
+        run: |
+          Remove-Item -LiteralPath 'credentials.local.json' -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath "$env:RUNNER_TEMP/nai-publish" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath 'obj','bin' -Recurse -Force -ErrorAction SilentlyContinue
