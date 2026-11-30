@@ -381,9 +381,12 @@ internal static class OllamaAssistant
                 var m=Regex.Match(line,@"(?i)^(REMOVE|ADD|RETIRER|AJOUTER)\s*:\s*(.*)$");
                 if(!m.Success)continue;
                 var tags=SplitTags(m.Groups[2].Value);
-                if(m.Groups[1].Value.StartsWith("RE",StringComparison.OrdinalIgnoreCase)||m.Groups[1].Value.StartsWith("RET",StringComparison.OrdinalIgnoreCase))
-                    foreach(var tag in tags) if(!tag.Equals("NONE",StringComparison.OrdinalIgnoreCase)) remove.Add(tag);
-                else foreach(var tag in tags) if(!tag.Equals("NONE",StringComparison.OrdinalIgnoreCase)&&!IsGarbageTag(tag)) add.Add(tag);
+                bool isRemove=m.Groups[1].Value.StartsWith("RE",StringComparison.OrdinalIgnoreCase)||m.Groups[1].Value.StartsWith("RET",StringComparison.OrdinalIgnoreCase);
+                foreach(var item in tags){
+                    if(item.Equals("NONE",StringComparison.OrdinalIgnoreCase))continue;
+                    if(isRemove) remove.Add(item);
+                    else if(!IsGarbageTag(item)) add.Add(item);
+                }
             }
             bool askedRemove=Regex.IsMatch(request,@"(?i)supprim|retir|enlev|vire|remove|delete");
             bool askedArtist=Regex.IsMatch(request,@"(?i)artist|artiste");
