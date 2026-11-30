@@ -9,7 +9,7 @@ on:
       - '.github/workflows/windows.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -36,7 +36,7 @@ jobs:
           @{ user_id = $env:RULE34_USER_ID; api_key = $env:RULE34_API_KEY } | ConvertTo-Json -Compress | Set-Content -LiteralPath 'credentials.local.json' -Encoding utf8NoBOM
       - name: Publish Windows application
         run: |
-          dotnet publish NAIBridge.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/nai-publish"
+          dotnet publish NAIBridge.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP/nai-publish" /p:SourceRevisionId=${{ github.sha }} /p:InformationalVersion=${{ github.sha }}
           if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed.' }
       - name: Encrypt executable before uploading
         env:
@@ -46,12 +46,14 @@ jobs:
           $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
           if (-not (Test-Path $sevenZip)) { throw '7-Zip not installed.' }
           $archive = Join-Path $env:RUNNER_TEMP 'NAI-Bridge-Windows-x64.7z'
+          $zip = Join-Path $env:RUNNER_TEMP 'NAI-Bridge-Windows-x64.zip'
           Push-Location "$env:RUNNER_TEMP/nai-publish"
           try {
             & $sevenZip a -t7z -mhe=on -p"$env:WINDOWS_ARTIFACT_PASSWORD" $archive '*'
             if ($LASTEXITCODE -ne 0) { throw 'Encryption failed.' }
             & $sevenZip t -p"$env:WINDOWS_ARTIFACT_PASSWORD" $archive
             if ($LASTEXITCODE -ne 0) { throw 'Encrypted archive verification failed.' }
+            Compress-Archive -Path * -DestinationPath $zip -Force
           } finally { Pop-Location }
       - name: Upload encrypted Windows archive only
         uses: actions/upload-artifact@v4
@@ -60,6 +62,15 @@ jobs:
           path: ${{ runner.temp }}/NAI-Bridge-Windows-x64.7z
           if-no-files-found: error
           retention-days: 7
+      - name: Publish update release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "${{ github.sha }}"
+          $zip = Join-Path $env:RUNNER_TEMP 'NAI-Bridge-Windows-x64.zip'
+          gh release delete $tag --repo ${{ github.repository }} --yes 2>$null
+          gh release create $tag --repo ${{ github.repository }} --title "Build ${{ github.sha }}" --notes "Mise à jour automatique NAI Bridge." --latest $zip
       - name: Clean up private files
         if: always()
         run: |
