@@ -246,7 +246,7 @@ sealed class Bridge : Form
         var toolbar=new ToolStrip { Dock=DockStyle.Top, GripStyle=ToolStripGripStyle.Hidden };
         var ai=new ToolStripButton("✦ Assistant Ollama") { Checked=true,CheckOnClick=true };
         toolbar.Items.Add(ai);
-        var split=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Vertical,FixedPanel=FixedPanel.Panel2,Size=new Size(1180,800),SplitterDistance=780,Panel2MinSize=320,Panel1MinSize=320};
+        var split=new SplitContainer{Dock=DockStyle.Fill,Orientation=Orientation.Vertical,FixedPanel=FixedPanel.Panel2,Size=new Size(1180,800),SplitterDistance=650,Panel2MinSize=320,Panel1MinSize=320};
         split.Panel1.Controls.Add(novel);split.Panel2.Controls.Add(OllamaAssistant.CreatePanel(novel));
         ai.CheckedChanged+=(_,_)=>split.Panel2Collapsed=!ai.Checked;
         var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=2, Margin=Padding.Empty, Padding=Padding.Empty };
