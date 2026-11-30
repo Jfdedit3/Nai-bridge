@@ -277,7 +277,12 @@ internal static class OllamaAssistant
             string request="REQUEST:\n"+user+"\n\nORIGINAL FIELD:\n"+target.Text;
             var answer=await LocalGenerate(model.Name,system,request,model.Context,token);
             token.ThrowIfCancellationRequested();
-            if(string.IsNullOrWhiteSpace(answer)||answer.Equals("NO_EDIT",StringComparison.OrdinalIgnoreCase)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||
+            if(answer.Equals("NO_EDIT",StringComparison.OrdinalIgnoreCase)){
+                status.Text="Modification non proposée par le modèle.";
+                Say("Assistant","Le modèle a indiqué qu’il ne pouvait pas effectuer cette modification. Aucun champ n’a été modifié. Les modifications IA sont limitées aux demandes non explicites.");
+                return;
+            }
+            if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||
                Regex.IsMatch(answer,@"(?im)^\s*(REQUEST|ORIGINAL FIELD|CHAMPS ACTUELS|EXTRAITS WEB|DEMANDE|CHAMP\s+\d+|EDIT\s+\d+)\s*[:\r\n]")||
                answer.Contains(new string((char)96,3))||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -293,7 +298,7 @@ internal static class OllamaAssistant
             models.Items.Clear();
             foreach(var m in Catalog)models.Items.Add(new ModelItem(m,installed.TryGetValue(m.Name,out var bytes)?bytes:null));
             models.SelectedIndex=Array.FindIndex(Catalog,m=>m.Name==preferred&&installed.ContainsKey(m.Name));
-            if(models.SelectedIndex<0){int i=Array.FindIndex(Catalog,m=>installed.ContainsKey(m.Name));models.SelectedIndex=i>=0?i:2;}
+            if(models.SelectedIndex<0){int i=Array.FindLastIndex(Catalog,m=>installed.ContainsKey(m.Name));models.SelectedIndex=i>=0?i:3;}
         }
         void UpdateControls()
         {
@@ -352,13 +357,31 @@ internal static class OllamaAssistant
             if(!success)throw new InvalidOperationException("Téléchargement non confirmé.");
             progress.Value=100;await RefreshAsync(token);
         }
+        static bool IsRepetitive(string value)
+        {
+            var words=Regex.Matches(value.ToLowerInvariant(),@"[\p{L}\p{N}]+").Select(x=>x.Value).ToArray();
+            if(words.Length<24)return false;
+            var seen=new Dictionary<string,int>(StringComparer.Ordinal);
+            for(int i=0;i+7<=words.Length;i++){
+                string key=string.Join(" ",words.Skip(i).Take(7));
+                seen.TryGetValue(key,out int count);
+                seen[key]=count+1;
+                if(count>=4)return true;
+            }
+            return false;
+        }
+        static string ReadReason(JsonElement root)
+            =>root.TryGetProperty("done_reason",out var reason)&&reason.ValueKind==JsonValueKind.String?reason.GetString()??"inconnu":"inconnu";
         async Task<string> LocalGenerate(string model,string system,string prompt,int context,CancellationToken token)
         {
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromMinutes(8));
-            using var r=await local.PostAsJsonAsync("api/generate",new{model,system,prompt,stream=false,options=new{num_ctx=context,num_predict=512,temperature=0.4}},timeout.Token);
+            using var r=await local.PostAsJsonAsync("api/generate",new{model,system,prompt,stream=false,options=new{num_ctx=context,num_predict=512,temperature=0.3,repeat_penalty=1.15,repeat_last_n=128,top_p=0.9}},timeout.Token);
             r.EnsureSuccessStatusCode();
             using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(timeout.Token));
-            return d.RootElement.GetProperty("response").GetString()?.Trim()??"";
+            string answer=d.RootElement.GetProperty("response").GetString()?.Trim()??"";
+            if(IsRepetitive(answer))throw new InvalidOperationException("Ollama : réponse répétitive rejetée. Aucun champ modifié.");
+            if(ReadReason(d.RootElement)=="length")throw new InvalidOperationException("Ollama : réponse interrompue par la limite de tokens. Aucun champ modifié.");
+            return answer;
         }
         static string Limit(string? s,int max)=>string.IsNullOrEmpty(s)?"":s.Length<=max?s:s[..max];
         async Task<string> ResearchAsync(string q,int context,CancellationToken token)
@@ -394,6 +417,21 @@ internal static class OllamaAssistant
             var model=SelectedModel?.Model??throw new InvalidOperationException("Modèle absent.");
             var snapshot=await ReadPageAsync(view);lastSnapshot=snapshot;UpdatePageInfo(snapshot);activeModel=model.Name;
             proposalSnapshot=null;proposalTarget=null;proposalPanel.Visible=false;output.Clear();proposalLabel.Text="Aucune modification proposée";
+            if(initial){
+                history.Clear();
+                var lines=snapshot.Editors.Select(x=>{
+                    var styles=new List<string>();
+                    if(Regex.IsMatch(x.Text,@"(?i)\b(?:3d|cgi|blender|render)\b"))styles.Add("rendu 3D");
+                    if(Regex.IsMatch(x.Text,@"(?i)\b(?:anime|cel[ _-]shading)\b"))styles.Add("style anime / cel shading");
+                    if(Regex.IsMatch(x.Text,@"(?i)\b(?:lighting|shading|shadow|rim light)\b"))styles.Add("éclairage");
+                    if(Regex.IsMatch(x.Text,@"(?i)\bartist\s*:"))styles.Add("références d'artistes");
+                    if(x.Text.Contains("::"))styles.Add("pondérations");
+                    return $"Champ {x.Index+1} : {(string.IsNullOrWhiteSpace(x.Text)?"vide":x.Text.Length+" caractères")}"+(styles.Count>0?" — "+string.Join(", ",styles):"")+".";
+                });
+                Say("Page NovelAI",string.Join("\n",lines));
+                Say("Assistant","Les champs sont détectés séparément. Que veux-tu faire ? Je peux t'aider à modifier le style, les couleurs ou l'éclairage d'une composition non explicite.");
+                started=true;status.Text="Analyse locale terminée — aucun champ modifié.";return;
+            }
             string evidence="";
             if(online.Checked&&!initial){
                 status.Text="Préparation de la recherche web…";
@@ -416,11 +454,17 @@ internal static class OllamaAssistant
             messages.Add(new{role="user",content});
             status.Text="Réflexion de "+model.Name+"…";
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(TimeSpan.FromMinutes(8));
-            using var r=await local.PostAsJsonAsync("api/chat",new{model=model.Name,messages,stream=false,options=new{num_ctx=model.Context,num_predict=512,temperature=0.5}},timeout.Token);
+            using var r=await local.PostAsJsonAsync("api/chat",new{model=model.Name,messages,stream=false,options=new{num_ctx=model.Context,num_predict=512,temperature=0.35,repeat_penalty=1.15,repeat_last_n=128,top_p=0.9}},timeout.Token);
             r.EnsureSuccessStatusCode();
             using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(timeout.Token));
             string answer=d.RootElement.GetProperty("message").GetProperty("content").GetString()?.Trim()??"";
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals("French conversational response",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Le modèle n'a pas produit de réponse exploitable. Réessayez ou choisissez Dolphin 3 8B.");
+            if(IsRepetitive(answer)||ReadReason(d.RootElement)=="length"){
+                history.Clear();
+                status.Text="Réponse répétitive ou tronquée — aucun changement.";
+                Say("Assistant","La réponse du modèle n'est pas exploitable. L'historique a été nettoyé pour éviter de répéter l'erreur. Aucun champ n'a été modifié.");
+                started=true;return;
+            }
             // A model that echoes the input has not performed an edit.
             bool echo=Regex.IsMatch(answer,@"(?im)^\s*(CHAMPS ACTUELS|EXTRAITS WEB|DEMANDE)\s*[:\r\n]");
             if(!echo){
@@ -428,6 +472,7 @@ internal static class OllamaAssistant
                 echo=snapshot.Editors.Any(x=>x.Text.Length>=100&&normalized.Contains(Regex.Replace(x.Text[..Math.Min(180,x.Text.Length)],@"\s+"," ").Trim(),StringComparison.OrdinalIgnoreCase))&&!Regex.IsMatch(answer,@"(?im)^\s*EDIT\s*[:#]?\s*\d+\s*$");
             }
             if(echo){
+                history.Clear();
                 status.Text="Échec : le modèle a recopié les champs.";
                 Say("Assistant","Le modèle a répété le contenu de la page au lieu de répondre. Aucune modification n'a été effectuée. Réessaie avec un modèle plus fiable ou utilise « Modifier les champs ».");
                 started=true;
