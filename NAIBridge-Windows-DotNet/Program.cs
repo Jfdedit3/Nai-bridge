@@ -48,6 +48,14 @@ sealed class Bridge : Form
             Close();
         };
         access.DropDownItems.Add(reset); menu.Items.Add(access);
+        var updates = new ToolStripMenuItem("Mises à jour");
+        var check = new ToolStripMenuItem("Vérifier et installer");
+        check.Click += async (_, _) => {
+            try { await AppUpdater.CheckAndUpdateAsync(this); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Mise à jour", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        };
+        updates.DropDownItems.Add(check);
+        menu.Items.Add(updates);
         var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, Padding = Padding.Empty };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -170,7 +178,6 @@ sealed class Bridge : Form
             p += length+12; if (kind=="IEND") break;
         }
         if (software=="NovelAI" && comment.Length>0) return Accept(JsonNode.Parse(comment), allowModified);
-        // Avoid unbounded decoded image allocations.
         if (Big(bytes,16)>12000 || Big(bytes,20)>12000 || (ulong)Big(bytes,16)*Big(bytes,20)>36_000_000) return null;
         using var stream = new MemoryStream(bytes);
         using var image = new Bitmap(stream);
@@ -239,7 +246,6 @@ sealed class Bridge : Form
                         files[id]=path;
                         items.Add(new{id,preview=post["preview_url"]?.ToString()??post["file_url"]!.ToString(),meta,
                             modifiedException=allowModified && Edited(meta)});
-                        // Report real progress while the batch is still being collected.
                         gallery.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{progress=items.Count}));
                     }
                     catch(OperationCanceledException){throw;}
