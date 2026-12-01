@@ -290,7 +290,9 @@ internal static class OllamaAssistant
                 if(danbooru.Count>=12) break;
             }
             var intent=ExtractIntent(user);
-            var found=await SearchDanbooru(intent.Target, token);
+            var found=intent.Kind=="artist"
+                ? await SearchDanbooruArtists(token)
+                : await SearchDanbooru(intent.Target, token);
             string deterministic=ApplyIntent(target.Text, intent, found)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
@@ -384,6 +386,24 @@ internal static class OllamaAssistant
             =>root.TryGetProperty("done_reason",out var reason)&&reason.ValueKind==JsonValueKind.String?reason.GetString()??"inconnu":"inconnu";
 
 
+
+        static async Task<List<string>> SearchDanbooruArtists(CancellationToken token)
+        {
+            var list=new List<string>();
+            string url="https://danbooru.donmai.us/tags.json?search[category]=1&search[order]=count&limit=12";
+            using var client=new HttpClient{Timeout=TimeSpan.FromSeconds(12)};
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("NAIBridge/1.1 (prompt tags)");
+            using var r=await client.GetAsync(url, token);
+            if(!r.IsSuccessStatusCode) return list;
+            using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(token));
+            foreach(var el in d.RootElement.EnumerateArray()){
+                if(!el.TryGetProperty("name",out var n)) continue;
+                string tag=(n.GetString()??"").Replace('_',' ').Trim();
+                if(tag.Length>1&&!IsGarbageTag(tag)) list.Add(tag);
+                if(list.Count>=5) break;
+            }
+            return list;
+        }
         static async Task<List<string>> SearchDanbooru(string query, CancellationToken token)
         {
             var list=new List<string>();
@@ -433,14 +453,23 @@ internal static class OllamaAssistant
         static string? ApplyIntent(string original, Intent intent, IReadOnlyList<string> found)
         {
             if(found.Count==0||string.IsNullOrWhiteSpace(intent.Target)) return null;
+            var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
+            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            if(intent.Kind=="artist"){
+                int n=0;
+                foreach(var t in found){
+                    if(n>=5) break;
+                    if(seen.Add(t)){ tags.Add(t); n++; }
+                }
+                return n==0?null:string.Join(", ", tags);
+            }
             string pick=found.FirstOrDefault(t=>t.Equals(intent.Target,StringComparison.OrdinalIgnoreCase))
                 ??found.FirstOrDefault(t=>t.Contains(intent.Target,StringComparison.OrdinalIgnoreCase))
                 ??found[0];
             if(IsGarbageTag(pick)) return null;
-            var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
             if(intent.Kind=="clothes"||Regex.IsMatch(pick,@"(?i)nude|clothed|bikini|lingerie|dress|uniform"))
                 tags=tags.Where(t=>!IsClothing(t)).ToList();
-            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
             if(seen.Add(pick)) tags.Add(pick);
             return string.Join(", ", tags);
         }
@@ -469,15 +498,6 @@ internal static class OllamaAssistant
                 if(seen.Add(t)){ tags.Add(t); added++; }
             }
             return added==0?null:string.Join(", ", tags);
-        }
-        static string? AddArtists(string original, string request)
-        {
-            if(!Regex.IsMatch(request,@"(?i)tag\w*\s+artist|artiste|artist\s*tag|tags?\s+d['’]?\s*artist")) return null;
-            var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
-            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
-            foreach(var t in new[]{"blackwhiplash","maruzyrukun","eigaka"})
-                if(seen.Add(t)) tags.Add(t);
-            return string.Join(", ", tags);
         }
         static string? ChangeClothes(string original, string request)
         {
