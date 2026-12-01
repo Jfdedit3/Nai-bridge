@@ -58,6 +58,8 @@ object Catalog {
     )
 
     const val DEFAULT_LOCAL = "dolphin3-llama3.2-3b"
+    /** Lightest on-device model, shown with a « Recommandé » badge in the catalog. */
+    const val RECOMMENDED_LOCAL = "dolphin3-llama3.2-1b"
 }
 
 /** One entry of the assistant's model list. */
@@ -72,7 +74,7 @@ sealed class ModelChoice {
         override val name get() = model.label
         override val context get() = model.context
         override val installed get() = path != null
-        override fun toString() = "📱 " + model.label + " — " + gb(model.bytes) + (if (installed) " • sur le téléphone" else " • à télécharger")
+        override fun toString() = "📱 " + model.label + " (" + gb(model.bytes) + ")"
     }
 
     data class Ollama(val model: OllamaModel, val bytes: Long?) : ModelChoice() {
@@ -80,7 +82,7 @@ sealed class ModelChoice {
         override val name get() = model.name
         override val context get() = model.context
         override val installed get() = bytes != null
-        override fun toString() = "🖥 " + model.name + " — " + (if (bytes != null) gb(bytes) + " • installé (Ollama)" else model.download + " • à télécharger (Ollama)")
+        override fun toString() = "🖥 Ollama (PC) — " + model.name
     }
 
     companion object {

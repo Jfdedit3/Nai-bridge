@@ -11,7 +11,9 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.graphics.Typeface
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
 import android.widget.AdapterView
@@ -60,12 +62,16 @@ class AssistantPanel(
     val view: LinearLayout = Ui.vertical(ctx)
     private val pageInfo = Ui.text(ctx, "En attente de NovelAI…", 12f, Ui.ASSISTANT)
     private val modelSpinner: Spinner = Spinner(ctx).apply { background = Ui.box(Ui.FIELD) }
-    private val settingsPanel = Ui.vertical(ctx).apply { visibility = View.GONE }
-    private val progress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+    private val emptyCta = Ui.vertical(ctx)
+    private val progress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100
+        visibility = View.GONE
+    }
     private val ramInfo = Ui.text(ctx, "", 12f, Ui.MUTED)
     private val online = CheckBox(ctx).apply { text = "Rechercher sur Internet (facultatif)"; setTextColor(Ui.TEXT) }
     private val apiKey = Ui.edit(ctx, "Clé Ollama Web Search facultative (sinon Wikipédia)", password = true)
     private val sources = Ui.text(ctx, "", 12f, Ui.MUTED)
+    private val internetPanel = Ui.vertical(ctx).apply { visibility = View.GONE }
     private val chat = Ui.text(ctx, "", 14f).apply { setTextIsSelectable(true) }
     private val chatScroll = ScrollView(ctx)
     private val proposalPanel = Ui.vertical(ctx).apply { visibility = View.GONE }
@@ -74,11 +80,7 @@ class AssistantPanel(
     private val instruction = Ui.edit(ctx, "Écris ce que tu veux faire avec tes prompts…", lines = 2)
     private val status = Ui.text(ctx, "Préparation de l'assistant…", 12f, Ui.MUTED)
 
-    private val refresh = Ui.button(ctx, "Actualiser") { runTask { refreshModels() } }
-    private val install = Ui.button(ctx, "Télécharger") { runTask { installSelected() } }
-    private val remove = Ui.button(ctx, "Supprimer") { runTask { deleteSelected() } }
-    private val importGguf = Ui.button(ctx, "Importer un .gguf") { runTask { importModel() } }
-    private val serverButton = Ui.button(ctx, "Serveur Ollama…") { host.openSettings() }
+    private val downloadButton = Ui.button(ctx, "Télécharger un modèle", Ui.GREEN) { openModelManager() }
     private val analyze = Ui.button(ctx, "Analyser la page") { runTask { chatAsync("Analyse les prompts actuels et demande-moi ce que je veux faire.", true) } }
     private val contextButton = Ui.button(ctx, "Modifier les champs") { runTask { editFieldsManually() } }
     private val editByAi = Ui.button(ctx, "Modifier avec IA") { scope.launch { send(true) } }
@@ -88,6 +90,7 @@ class AssistantPanel(
     private val copy = Ui.button(ctx, "Copier") { output.text.toString().trim().takeIf { it.isNotEmpty() }?.let(::copyText) }
 
     private var choices: List<ModelChoice> = emptyList()
+    private var lastOllama: Map<String, Long> = emptyMap()
     private var ollamaConnected = false
     private var busy = false
     private var active: Job? = null
@@ -96,8 +99,13 @@ class AssistantPanel(
     private var proposalSnapshot: NovelPage.Snapshot? = null
     private var proposalTarget: NovelPage.Editor? = null
     private val history = mutableListOf<ChatMessage>()
-    private var settingsOpen = false
+    private var internetOpen = false
     var visible = true
+
+    private var catalogDialog: AlertDialog? = null
+    private var catalogList: LinearLayout? = null
+    private var catalogProgress: ProgressBar? = null
+    private var catalogStatus: TextView? = null
 
     private val selected: ModelChoice? get() = choices.getOrNull(modelSpinner.selectedItemPosition)
     private val ready: Boolean get() = selected?.let { it.installed && (it is ModelChoice.Local || ollamaConnected) } == true
@@ -107,21 +115,33 @@ class AssistantPanel(
         view.setBackgroundColor(Ui.PANEL)
         view.setPadding(pad, pad, pad, pad)
 
+        val rec = Catalog.local.first { it.id == Catalog.RECOMMENDED_LOCAL }
+        emptyCta.background = Ui.box(Ui.FIELD, Ui.ACCENT, 12)
+        emptyCta.setPadding(Ui.dp(ctx, 12), Ui.dp(ctx, 10), Ui.dp(ctx, 12), Ui.dp(ctx, 10))
+        emptyCta.addView(Ui.text(ctx, "Aucun modèle n’est installé", 15f, Ui.ACCENT, bold = true))
+        emptyCta.addView(Ui.text(ctx, "Appuyez sur « Télécharger un modèle » pour en choisir un et lancer l’analyse.", 13f, Ui.TEXT), Ui.lp(top = Ui.dp(ctx, 4)))
+        emptyCta.addView(Ui.text(ctx, "Recommandé : ${rec.label} (${ModelChoice.gb(rec.bytes)}) — le plus léger, pour commencer.", 12f, Ui.ASSISTANT), Ui.lp(top = Ui.dp(ctx, 4)))
+
+        val modelBar = Ui.vertical(ctx)
+        modelBar.addView(Ui.text(ctx, "Modèle IA", 14f, Ui.TEXT, bold = true))
+        modelBar.addView(modelSpinner, Ui.lp(top = Ui.dp(ctx, 4)))
+        modelBar.addView(emptyCta, Ui.lp(top = Ui.dp(ctx, 4)))
+        modelBar.addView(downloadButton, Ui.lp(top = Ui.dp(ctx, 6)))
+        modelBar.addView(progress, Ui.lp(top = Ui.dp(ctx, 4)))
+        modelBar.addView(ramInfo, Ui.lp(top = Ui.dp(ctx, 2)))
+        val internetToggle = Ui.button(ctx, "Options Internet") {
+            internetOpen = !internetOpen
+            internetPanel.visibility = if (internetOpen) View.VISIBLE else View.GONE
+        }
+        internetPanel.addView(online, Ui.lp(top = Ui.dp(ctx, 4)))
+        internetPanel.addView(apiKey, Ui.lp(top = Ui.dp(ctx, 4)))
+        internetPanel.addView(sources, Ui.lp(top = Ui.dp(ctx, 4)))
+        modelBar.addView(internetToggle, Ui.lp(top = Ui.dp(ctx, 4)))
+        modelBar.addView(internetPanel)
+        view.addView(modelBar)
+
         val content = Ui.vertical(ctx)
-        val header = Ui.row(ctx, Ui.text(ctx, "✦ Assistant NovelAI", 16f, Ui.TEXT, bold = true),
-            Ui.button(ctx, "⚙ Modèles / Internet") { settingsOpen = !settingsOpen; settingsPanel.visibility = if (settingsOpen) View.VISIBLE else View.GONE })
-        content.addView(header)
-        content.addView(pageInfo, Ui.lp(top = Ui.dp(ctx, 4)))
-
-        settingsPanel.addView(modelSpinner, Ui.lp(top = Ui.dp(ctx, 6)))
-        settingsPanel.addView(Ui.row(ctx, refresh, install, remove, importGguf, serverButton), Ui.lp(top = Ui.dp(ctx, 6)))
-        settingsPanel.addView(progress, Ui.lp(top = Ui.dp(ctx, 4)))
-        settingsPanel.addView(ramInfo)
-        settingsPanel.addView(online, Ui.lp(top = Ui.dp(ctx, 4)))
-        settingsPanel.addView(apiKey)
-        settingsPanel.addView(sources, Ui.lp(top = Ui.dp(ctx, 4)))
-        content.addView(settingsPanel)
-
+        content.addView(pageInfo, Ui.lp(top = Ui.dp(ctx, 2)))
         content.addView(Ui.row(ctx, analyze, contextButton, editByAi), Ui.lp(top = Ui.dp(ctx, 6)))
         chat.setPadding(0, Ui.dp(ctx, 6), 0, Ui.dp(ctx, 6))
         content.addView(chat)
@@ -152,7 +172,7 @@ class AssistantPanel(
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         fillModels(emptyMap())
-        say("Assistant", "Je vais lire les prompts affichés dans NovelAI. Choisis un modèle (sur le téléphone avec llama.cpp, ou sur ton PC avec Ollama) ou télécharge-en un : je lancerai ensuite l'analyse automatiquement.")
+        say("Assistant", "Je vais lire les prompts affichés dans NovelAI. Choisis un modèle avec la liste en haut du panneau, ou appuie sur « Télécharger un modèle » : je lancerai ensuite l’analyse automatiquement.")
         updateControls()
         runTask {
             refreshModels()
@@ -191,35 +211,49 @@ class AssistantPanel(
         pageInfo.text = "${snap.editors.size} champ(s) détecté(s) • ${snap.editors.count { it.text.isNotBlank() }} rempli(s)"
     }
 
-    private fun showRam(choice: ModelChoice) {
+    private fun showRam(choice: ModelChoice?) {
         ramInfo.text = when (choice) {
             is ModelChoice.Local -> {
                 val warning = if (choice.custom) null else models.warning(choice.model)
                 "RAM du téléphone : ${ModelChoice.gb(models.totalRam())} • ${choice.model.note}" + (warning?.let { "\n⚠ $it" } ?: "")
             }
             is ModelChoice.Ollama -> if (llm.ollamaUrl.isBlank()) "Aucun serveur Ollama configuré (Réglages)." else "Serveur Ollama : ${llm.ollamaUrl}" + if (ollamaConnected) " • connecté" else " • injoignable"
+            else -> ""
+        }
+        ramInfo.visibility = if (ramInfo.text.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private fun readyHint() {
+        if (selected?.installed == true) {
+            status.setTextColor(Ui.MUTED)
+            status.text = "Modèle prêt : ${selected?.name}."
+        } else {
+            status.setTextColor(Ui.ACCENT)
+            status.text = "Aucun modèle : appuyez sur « Télécharger un modèle »."
         }
     }
 
     private fun updateControls() {
         val choice = selected
+        val hasInstalled = choices.any { it.installed }
+        modelSpinner.visibility = if (hasInstalled) View.VISIBLE else View.GONE
+        emptyCta.visibility = if (hasInstalled) View.GONE else View.VISIBLE
         contextButton.isEnabled = !busy
         editByAi.isEnabled = !busy && ready
-        refresh.isEnabled = !busy
         modelSpinner.isEnabled = !busy
         online.isEnabled = !busy
         apiKey.isEnabled = !busy && online.isChecked
         instruction.isEnabled = !busy
-        install.isEnabled = !busy && choice != null && !choice.installed && (choice is ModelChoice.Local || ollamaConnected)
-        remove.visibility = if (choice is ModelChoice.Local && choice.installed) View.VISIBLE else View.GONE
-        remove.isEnabled = !busy
-        importGguf.isEnabled = !busy
+        downloadButton.isEnabled = !busy
         generate.isEnabled = !busy && ready
         analyze.isEnabled = !busy && ready
         stop.isEnabled = busy
         copy.isEnabled = !busy && output.text.isNotBlank()
         apply.isEnabled = !busy && proposalTarget != null && proposalSnapshot != null && output.text.isNotBlank()
-        listOf(contextButton, editByAi, refresh, install, remove, importGguf, generate, analyze, stop, copy, apply).forEach { it.alpha = if (it.isEnabled) 1f else 0.45f }
+        listOf(contextButton, editByAi, downloadButton, generate, analyze, stop, copy, apply).forEach { it.alpha = if (it.isEnabled) 1f else 0.45f }
+        if (!busy && (status.text == "Préparation de l'assistant…" || status.text.startsWith("Aucun modèle") || status.text.startsWith("Modèle prêt") || status.text.startsWith("Sélectionnez un modèle"))) {
+            readyHint()
+        }
     }
 
     private fun runTask(action: suspend () -> Unit) {
@@ -231,7 +265,7 @@ class AssistantPanel(
             catch (_: TimeoutCancellationException) { status.text = "Opération annulée ou délai dépassé." }
             catch (_: CancellationException) { status.text = "Opération annulée ou délai dépassé." }
             catch (e: Exception) { status.text = "Erreur : " + e.message; say("Assistant", e.message ?: e.toString()) }
-            finally { active = null; busy = false; updateControls() }
+            finally { active = null; busy = false; updateControls(); rebuildCatalog() }
         }
     }
 
@@ -249,10 +283,12 @@ class AssistantPanel(
 
     // ---------------- models ----------------
     private fun fillModels(installedOllama: Map<String, Long>) {
+        lastOllama = installedOllama
         val list = mutableListOf<ModelChoice>()
-        list += models.choices()
+        models.choices().filter { it.installed }.forEach { list += it }
         if (llm.ollamaUrl.isNotBlank()) {
-            Catalog.ollama.forEach { list += ModelChoice.Ollama(it, installedOllama[it.name]) }
+            val installedCatalog = Catalog.ollama.map { ModelChoice.Ollama(it, installedOllama[it.name]) }.filter { it.installed }
+            list += installedCatalog
             installedOllama.filterKeys { name -> Catalog.ollama.none { it.name == name } }.forEach { (name, bytes) ->
                 list += ModelChoice.Ollama(OllamaModel(name, ModelChoice.gb(bytes), 4096), bytes)
             }
@@ -262,81 +298,302 @@ class AssistantPanel(
         modelSpinner.adapter = Ui.darkAdapter(ctx, list)
         var index = list.indexOfFirst { it.key == previous && it.installed }
         if (index < 0) index = list.indexOfLast { it is ModelChoice.Local && it.installed }
-        if (index < 0) index = list.indexOfFirst { it.key == "local:" + Catalog.DEFAULT_LOCAL }
-        modelSpinner.setSelection(maxOf(0, index))
-        selected?.let(::showRam)
+        if (index < 0) index = list.indexOfFirst { it is ModelChoice.Ollama && it.installed }
+        if (index >= 0) modelSpinner.setSelection(index)
+        showRam(selected)
+        rebuildCatalog()
     }
 
     private suspend fun refreshModels() {
         ollamaConnected = false
         var installed = emptyMap<String, Long>()
         if (llm.ollamaUrl.isNotBlank()) {
+            status.setTextColor(Ui.MUTED)
             status.text = "Connexion à Ollama (${llm.ollamaUrl})…"
             try { installed = llm.ollamaTags(); ollamaConnected = true }
             catch (e: CancellationException) { if (e !is TimeoutCancellationException) throw e; status.text = "Ollama injoignable : vérifiez l'adresse dans Réglages et lancez « OLLAMA_HOST=0.0.0.0 ollama serve » sur le PC." }
             catch (_: Exception) { status.text = "Ollama injoignable : vérifiez l'adresse dans Réglages et lancez « OLLAMA_HOST=0.0.0.0 ollama serve » sur le PC." }
         }
         fillModels(installed)
-        if (selected?.installed != true) { settingsOpen = true; settingsPanel.visibility = View.VISIBLE }
-        if (ollamaConnected || llm.ollamaUrl.isBlank())
-            status.text = if (selected?.installed == true) "Modèle prêt : ${selected?.name}." else "Sélectionnez un modèle installé ou téléchargez-le."
+        if (ollamaConnected || llm.ollamaUrl.isBlank()) readyHint()
     }
 
-    private suspend fun installSelected() {
-        when (val choice = selected ?: throw IllegalStateException("Sélectionnez un modèle.")) {
-            is ModelChoice.Local -> {
-                val model = choice.model
-                models.warning(model)?.let {
-                    if (!Ui.confirm(ctx, "Avant de télécharger", "$it\n\nTélécharger quand même ${model.label} (${ModelChoice.gb(model.bytes)}) ?")) return
-                } ?: run {
-                    if (!Ui.confirm(ctx, "Télécharger", "Télécharger ${model.label} (${ModelChoice.gb(model.bytes)}) depuis Hugging Face ?\nLe Wi-Fi est conseillé.")) return
-                }
-                models.start(model)
-                resumeDownload(model)
+    /** Opens the model catalog (button in the panel, or ⋮ › Modèles IA). */
+    fun openModelManager() {
+        showModelCatalog()
+    }
+
+    private fun showModelCatalog() {
+        if (catalogDialog?.isShowing == true) {
+            rebuildCatalog()
+            return
+        }
+        val pad = Ui.dp(ctx, 16)
+        val root = Ui.vertical(ctx).apply {
+            setPadding(pad, pad, pad, pad)
+            setBackgroundColor(Ui.PANEL)
+        }
+        root.addView(Ui.text(ctx, "Télécharger un modèle IA", 18f, Ui.TEXT, bold = true))
+        root.addView(Ui.text(ctx, "Choisissez un modèle à installer sur le téléphone (llama.cpp). Le plus léger est indiqué comme recommandé.", 13f, Ui.MUTED), Ui.lp(top = Ui.dp(ctx, 6)))
+
+        val list = Ui.vertical(ctx)
+        catalogList = list
+        root.addView(list, Ui.lp(top = Ui.dp(ctx, 8)))
+
+        val dialogProgress = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
+        val dialogStatus = Ui.text(ctx, "", 12f, Ui.MUTED)
+        catalogProgress = dialogProgress
+        catalogStatus = dialogStatus
+        root.addView(dialogProgress, Ui.lp(top = Ui.dp(ctx, 8)))
+        root.addView(dialogStatus)
+
+        root.addView(Ui.button(ctx, "Importer un .gguf") { runTask { importModel() } }, Ui.lp(top = Ui.dp(ctx, 10)))
+        root.addView(Ui.button(ctx, "Serveur Ollama…") { catalogDialog?.dismiss(); host.openSettings() }, Ui.lp(top = Ui.dp(ctx, 6)))
+
+        val scroll = ScrollView(ctx).apply {
+            addView(root)
+            isFillViewport = true
+            setBackgroundColor(Ui.PANEL)
+        }
+        catalogDialog = AlertDialog.Builder(ctx)
+            .setView(scroll)
+            .setNegativeButton("Fermer") { _, _ -> }
+            .setOnDismissListener {
+                catalogDialog = null
+                catalogList = null
+                catalogProgress = null
+                catalogStatus = null
             }
-            is ModelChoice.Ollama -> {
-                progress.progress = 0
-                status.text = "Téléchargement de ${choice.name} sur le serveur Ollama…"
-                llm.ollamaPull(choice.name) { pct, text -> if (pct >= 0) progress.progress = pct; status.text = text }
-                progress.progress = 100
-                refreshModels()
+            .show()
+        catalogDialog?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        catalogDialog?.window?.setBackgroundDrawable(Ui.box(Ui.PANEL, Ui.BORDER, 16))
+        rebuildCatalog()
+    }
+
+    private fun rebuildCatalog() {
+        val hostList = catalogList ?: return
+        hostList.removeAllViews()
+        val pendingId = models.pending()?.id
+
+        hostList.addView(Ui.text(ctx, "Sur le téléphone", 15f, Ui.ACCENT, bold = true), Ui.lp(top = Ui.dp(ctx, 4)))
+        Catalog.local.forEach { model ->
+            hostList.addView(catalogLocalRow(model, pendingId), Ui.lp(top = Ui.dp(ctx, 8)))
+        }
+        models.choices().filter { it.custom }.forEach { custom ->
+            hostList.addView(catalogCustomRow(custom), Ui.lp(top = Ui.dp(ctx, 8)))
+        }
+
+        if (llm.ollamaUrl.isNotBlank()) {
+            hostList.addView(Ui.text(ctx, "Ollama (PC) — ${llm.ollamaUrl}", 15f, Ui.ACCENT, bold = true), Ui.lp(top = Ui.dp(ctx, 16)))
+            if (!ollamaConnected) {
+                hostList.addView(Ui.text(ctx, "Serveur injoignable pour le moment. Vérifiez l’adresse dans Réglages.", 12f, Ui.MUTED), Ui.lp(top = Ui.dp(ctx, 4)))
+            }
+            Catalog.ollama.forEach { model ->
+                hostList.addView(catalogOllamaRow(ModelChoice.Ollama(model, lastOllama[model.name])), Ui.lp(top = Ui.dp(ctx, 8)))
+            }
+            lastOllama.filterKeys { name -> Catalog.ollama.none { it.name == name } }.forEach { (name, bytes) ->
+                hostList.addView(catalogOllamaRow(ModelChoice.Ollama(OllamaModel(name, ModelChoice.gb(bytes), 4096), bytes)), Ui.lp(top = Ui.dp(ctx, 8)))
             }
         }
     }
 
+    private fun catalogCard(): LinearLayout = Ui.vertical(ctx).apply {
+        background = Ui.box(Ui.FIELD, Ui.BORDER, 12)
+        setPadding(Ui.dp(ctx, 10), Ui.dp(ctx, 8), Ui.dp(ctx, 10), Ui.dp(ctx, 8))
+    }
+
+    private fun recommendedBadge(): TextView = Ui.text(ctx, "Recommandé", 11f, Ui.TEXT, bold = true).apply {
+        background = Ui.box(Ui.GREEN, Ui.GREEN, 8)
+        setPadding(Ui.dp(ctx, 8), Ui.dp(ctx, 2), Ui.dp(ctx, 8), Ui.dp(ctx, 2))
+        gravity = Gravity.CENTER
+    }
+
+    private fun catalogLocalRow(model: LocalModel, pendingId: String?): View {
+        val installed = models.installedPath(model) != null
+        val card = catalogCard()
+        val titleRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(Ui.text(ctx, model.label, 14f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (model.id == Catalog.RECOMMENDED_LOCAL) {
+            titleRow.addView(recommendedBadge(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = Ui.dp(ctx, 8) })
+        }
+        card.addView(titleRow)
+        card.addView(Ui.text(ctx, "${ModelChoice.gb(model.bytes)} • ${model.note}", 12f, Ui.MUTED), Ui.lp(top = Ui.dp(ctx, 2)))
+        val actions = Ui.row(ctx)
+        when {
+            pendingId == model.id -> {
+                actions.addView(Ui.text(ctx, "Téléchargement en cours…", 13f, Ui.ASSISTANT, bold = true))
+            }
+            installed -> {
+                val use = Ui.button(ctx, "Utiliser", Ui.GREEN) {
+                    prefs.selectedModel = "local:" + model.id
+                    started = false
+                    history.clear()
+                    fillModels(lastOllama)
+                    readyHint()
+                    catalogDialog?.dismiss()
+                    say("Assistant", "${model.label} est sélectionné. J'analyserai la page dès que les champs NovelAI seront visibles.")
+                }
+                val remove = Ui.button(ctx, "Supprimer") {
+                    runTask { deleteLocal(models.choices().first { it.model.id == model.id && !it.custom }) }
+                }
+                use.isEnabled = !busy
+                remove.isEnabled = !busy
+                actions.addView(use)
+                actions.addView(remove)
+            }
+            else -> {
+                val dl = Ui.button(ctx, "Télécharger", Ui.GREEN) {
+                    runTask { installLocal(model) }
+                }
+                dl.isEnabled = !busy
+                actions.addView(dl)
+            }
+        }
+        card.addView(actions, Ui.lp(top = Ui.dp(ctx, 6)))
+        return card
+    }
+
+    private fun catalogCustomRow(choice: ModelChoice.Local): View {
+        val card = catalogCard()
+        card.addView(Ui.text(ctx, choice.name, 14f, Ui.TEXT, bold = true))
+        card.addView(Ui.text(ctx, "${ModelChoice.gb(choice.model.bytes)} • modèle importé", 12f, Ui.MUTED), Ui.lp(top = Ui.dp(ctx, 2)))
+        val actions = Ui.row(ctx)
+        val use = Ui.button(ctx, "Utiliser", Ui.GREEN) {
+            prefs.selectedModel = choice.key
+            started = false
+            history.clear()
+            fillModels(lastOllama)
+            readyHint()
+            catalogDialog?.dismiss()
+        }
+        val remove = Ui.button(ctx, "Supprimer") { runTask { deleteLocal(choice) } }
+        use.isEnabled = !busy
+        remove.isEnabled = !busy
+        actions.addView(use)
+        actions.addView(remove)
+        card.addView(actions, Ui.lp(top = Ui.dp(ctx, 6)))
+        return card
+    }
+
+    private fun catalogOllamaRow(choice: ModelChoice.Ollama): View {
+        val card = catalogCard()
+        card.addView(Ui.text(ctx, "Ollama (PC) — ${choice.name}", 14f, Ui.TEXT, bold = true))
+        val detail = if (choice.installed) "${ModelChoice.gb(choice.bytes ?: 0)} • installé sur le PC" else "${choice.model.download} • à télécharger sur le PC"
+        card.addView(Ui.text(ctx, detail, 12f, Ui.MUTED), Ui.lp(top = Ui.dp(ctx, 2)))
+        val actions = Ui.row(ctx)
+        if (choice.installed) {
+            val use = Ui.button(ctx, "Utiliser", Ui.GREEN) {
+                if (!ollamaConnected) {
+                    status.setTextColor(Ui.ACCENT)
+                    status.text = "Ollama injoignable : vérifiez l’adresse dans Réglages."
+                    return@button
+                }
+                prefs.selectedModel = choice.key
+                started = false
+                history.clear()
+                fillModels(lastOllama)
+                readyHint()
+                catalogDialog?.dismiss()
+                say("Assistant", "${choice.name} (Ollama) est sélectionné. J'analyserai la page dès que les champs NovelAI seront visibles.")
+            }
+            use.isEnabled = !busy
+            actions.addView(use)
+        } else {
+            val dl = Ui.button(ctx, "Télécharger sur le PC", Ui.GREEN) { runTask { installOllama(choice) } }
+            dl.isEnabled = !busy && ollamaConnected
+            actions.addView(dl)
+        }
+        card.addView(actions, Ui.lp(top = Ui.dp(ctx, 6)))
+        return card
+    }
+
+    private fun reportProgress(pct: Int, text: String) {
+        progress.visibility = View.VISIBLE
+        progress.isIndeterminate = pct < 0
+        if (pct >= 0) progress.progress = pct
+        status.setTextColor(Ui.MUTED)
+        status.text = text
+        catalogProgress?.let {
+            it.visibility = View.VISIBLE
+            it.isIndeterminate = pct < 0
+            if (pct >= 0) it.progress = pct
+        }
+        catalogStatus?.text = text
+    }
+
+    private fun hideProgress() {
+        progress.visibility = View.GONE
+        catalogProgress?.visibility = View.GONE
+    }
+
+    private suspend fun installLocal(model: LocalModel) {
+        models.warning(model)?.let {
+            if (!Ui.confirm(ctx, "Avant de télécharger", "$it\n\nTélécharger quand même ${model.label} (${ModelChoice.gb(model.bytes)}) ?")) return
+        } ?: run {
+            if (!Ui.confirm(ctx, "Télécharger", "Télécharger ${model.label} (${ModelChoice.gb(model.bytes)}) depuis Hugging Face ?\nLe Wi-Fi est conseillé.")) return
+        }
+        models.start(model)
+        rebuildCatalog()
+        resumeDownload(model)
+    }
+
+    private suspend fun installOllama(choice: ModelChoice.Ollama) {
+        if (!ollamaConnected) throw IllegalStateException("Ollama injoignable : vérifiez l’adresse dans Réglages.")
+        reportProgress(0, "Téléchargement de ${choice.name} sur le serveur Ollama…")
+        llm.ollamaPull(choice.name) { pct, text -> reportProgress(pct, text) }
+        reportProgress(100, "${choice.name} installé sur le PC.")
+        prefs.selectedModel = choice.key
+        started = false
+        history.clear()
+        refreshModels()
+        hideProgress()
+        catalogDialog?.dismiss()
+        say("Assistant", "${choice.name} est installé sur le PC (Ollama). J'analyserai la page dès que les champs NovelAI seront visibles.")
+    }
+
     private suspend fun resumeDownload(model: LocalModel) {
-        settingsOpen = true; settingsPanel.visibility = View.VISIBLE
         try {
-            models.await(model) { pct, text -> progress.progress = pct; status.text = model.label + " : " + text }
+            models.await(model) { pct, text -> reportProgress(pct, model.label + " : " + text) }
         } catch (e: CancellationException) {
             val cancelDownload = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                 Ui.confirm(ctx, "Téléchargement", "Annuler aussi le téléchargement de ${model.label} ?", "Annuler le téléchargement", "Continuer en arrière-plan")
             }
             if (cancelDownload) models.cancel()
+            hideProgress()
             throw e
         }
         prefs.selectedModel = "local:" + model.id
+        started = false
+        history.clear()
         refreshModels()
+        hideProgress()
+        catalogDialog?.dismiss()
+        status.setTextColor(Ui.MUTED)
         status.text = "${model.label} installé et vérifié."
         say("Assistant", "${model.label} est installé sur le téléphone. J'analyserai la page dès que les champs NovelAI seront visibles.")
     }
 
-    private suspend fun deleteSelected() {
-        val choice = selected as? ModelChoice.Local ?: return
+    private suspend fun deleteLocal(choice: ModelChoice.Local) {
         if (!Ui.confirm(ctx, "Supprimer", "Supprimer ${choice.name} du téléphone ?")) return
         llm.unloadLocal()
         delay(300)
         models.delete(choice)
+        if (prefs.selectedModel == choice.key) prefs.selectedModel = ""
         refreshModels()
     }
 
     private suspend fun importModel() {
         val (uri, name) = host.pickGguf() ?: return
+        status.setTextColor(Ui.MUTED)
         status.text = "Import de $name…"
         val file = models.import(uri, name) { status.text = it }
         prefs.selectedModel = "local:custom:" + file.name
+        started = false
+        history.clear()
         refreshModels()
+        catalogDialog?.dismiss()
         status.text = "Modèle importé : ${file.name}"
+        say("Assistant", "${file.name} a été importé. J'analyserai la page dès que les champs NovelAI seront visibles.")
     }
 
     // ---------------- conversation ----------------

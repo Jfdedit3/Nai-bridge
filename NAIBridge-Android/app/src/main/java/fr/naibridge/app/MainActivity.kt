@@ -396,12 +396,17 @@ class MainActivity : ComponentActivity(), AssistantPanel.Host {
     // ---------------- menus, settings, helpers ----------------
     private fun showMenu(anchor: View) {
         val menu = PopupMenu(this, anchor)
-        menu.menu.add(0, 1, 0, "Réglages")
-        menu.menu.add(0, 2, 1, "Mises à jour : vérifier et installer")
-        if (novel != null) menu.menu.add(0, 4, 2, if (desktopMode) "NovelAI : affichage mobile" else "NovelAI : affichage ordinateur")
-        menu.menu.add(0, 3, 3, "Accès 18+ : réinitialiser la confirmation et fermer")
+        menu.menu.add(0, 5, 0, "Modèles IA")
+        menu.menu.add(0, 1, 1, "Réglages")
+        menu.menu.add(0, 2, 2, "Mises à jour : vérifier et installer")
+        if (novel != null) menu.menu.add(0, 4, 3, if (desktopMode) "NovelAI : affichage mobile" else "NovelAI : affichage ordinateur")
+        menu.menu.add(0, 3, 4, "Accès 18+ : réinitialiser la confirmation et fermer")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                5 -> {
+                    if (assistant == null) openStudio()
+                    assistant?.openModelManager()
+                }
                 1 -> openSettings()
                 2 -> lifecycleScope.launch {
                     try { AppUpdater.checkAndUpdate(this@MainActivity) } catch (e: Exception) { Ui.info(this@MainActivity, "Mise à jour", e.message ?: e.toString()) }
