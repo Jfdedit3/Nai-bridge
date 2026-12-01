@@ -36,6 +36,8 @@ sealed class Bridge
     public void Run()
     {
         ollama.ApplySettings(settings);
+        PhotinoJs.BackToGallery = () => ShowGallery();
+        PhotinoJs.ShowAssistant = () => _ = EnsureImportScript();
         window = new PhotinoWindow()
             .SetTitle("NAI Bridge")
             .SetUseOsDefaultSize(false)
@@ -49,6 +51,10 @@ sealed class Bridge
             .RegisterWindowCreatedHandler((_, _) => EnsureStudioUserScript())
             .RegisterWebMessageReceivedHandler(OnMessage)
             .Load(Path.Combine(AppPaths.UiDir, "index.html"));
+        PhotinoJs.Configure(
+            window,
+            Encoding.UTF8.GetString(AppPaths.Resource("assistant.js")),
+            Encoding.UTF8.GetString(AppPaths.Resource("direct-import.js")));
         window.WaitForClose();
         search?.Cancel();
         assistantWork?.Cancel();
@@ -267,37 +273,46 @@ sealed class Bridge
 
     void EnsureStudioUserScript()
     {
-        if (userScriptInstalled) return;
         try
         {
-            var js = Encoding.UTF8.GetString(AppPaths.Resource("assistant.js"));
-            userScriptInstalled = PhotinoJs.InjectUserScript(window, js);
+            PhotinoJs.Configure(
+                window,
+                Encoding.UTF8.GetString(AppPaths.Resource("assistant.js")),
+                Encoding.UTF8.GetString(AppPaths.Resource("direct-import.js")));
+            userScriptInstalled = PhotinoJs.Attach(window);
         }
-        catch { /* Eval fallback after navigation. */ }
+        catch
+        {
+            /* Retry on the next OpenStudio / load-changed. */
+        }
     }
 
     static bool IsNovelAiImage(string? href)
     {
         if (string.IsNullOrWhiteSpace(href)) return false;
         href = href.Trim().Trim('"');
-        return Uri.TryCreate(href, UriKind.Absolute, out var uri)
-            && uri.Scheme == "https"
-            && (uri.Host == "novelai.net" || uri.Host.EndsWith(".novelai.net"))
-            && (uri.AbsolutePath == "/image" || uri.AbsolutePath.StartsWith("/image/"));
+        if (PhotinoJs.IsNovelAiUri(href))
+        {
+            if (!Uri.TryCreate(href, UriKind.Absolute, out var uri)) return false;
+            return uri.AbsolutePath == "/image" || uri.AbsolutePath.StartsWith("/image/") || uri.AbsolutePath == "/" || uri.AbsolutePath.Length == 0;
+        }
+        return false;
     }
 
     async Task<object?> OpenStudio()
     {
-        EnsureStudioUserScript();
         window.SetTitle("NAI Bridge — NovelAI");
+        EnsureStudioUserScript();
         bool already = false;
-        try { already = IsNovelAiImage(await PhotinoJs.Evaluate(window, "location.href")); }
+        try { already = PhotinoJs.IsNovelAiUri(await PhotinoJs.Evaluate(window, "location.href")); }
         catch { }
         if (!already)
         {
             importScriptReady = false;
             window.Load("https://novelai.net/image");
         }
+        PhotinoJs.ShowNativeBar(true);
+        _ = EnsureStudioChrome();
         return null;
     }
 
@@ -305,9 +320,24 @@ sealed class Bridge
     {
         importScriptReady = false;
         assistantWork?.Cancel();
+        PhotinoJs.ShowNativeBar(false);
         window.SetTitle("NAI Bridge");
         window.Load(Path.Combine(AppPaths.UiDir, "index.html"));
         return null;
+    }
+
+    async Task EnsureStudioChrome()
+    {
+        try
+        {
+            await WaitStudioReady();
+            await EnsureImportScript();
+            PhotinoJs.ShowNativeBar(true);
+        }
+        catch
+        {
+            PhotinoJs.ShowNativeBar(true);
+        }
     }
 
     object RememberModel(string? name)
