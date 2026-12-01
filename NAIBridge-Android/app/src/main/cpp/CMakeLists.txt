@@ -6,16 +6,20 @@ set(CMAKE_C_STANDARD_REQUIRED true)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED true)
 
-# llama.cpp, pinned. Same configuration as upstream examples/llama.android:
-# all ARM CPU variants are built and the best one is chosen at runtime.
+# llama.cpp, pinned. Conservative ARM baseline: a single -march=armv8-a backend,
+# no KleidiAI (its kernels need dotprod/i8mm/sme and were compiled into every
+# variant, including armv8.0), no OpenMP. Runtime selection of armv9/SME
+# backends SIGILL'd on older phones when ggml_backend_load_all_from_path
+# dlopened every variant to score it.
 set(NAI_LLAMA_TAG "b12870")
 set(NAI_LLAMA_SHA256 "419e5a353b0856d9d72d5cdecc6575db7cf35d059eaa331c9dc758f2fc4cee62")
 set(NAI_LLAMA_SOURCE_DIR "" CACHE PATH "Optional local llama.cpp checkout (offline builds)")
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(GGML_SYSTEM_ARCH "ARM")
-    set(GGML_CPU_KLEIDIAI ON)
-    set(GGML_OPENMP ON)
+    set(GGML_CPU_KLEIDIAI OFF)
+    set(GGML_OPENMP OFF)
+    set(GGML_CPU_ARM_ARCH "armv8-a" CACHE STRING "Conservative ARMv8-A, no dotprod/i8mm/sve/sme" FORCE)
 else()
     message(FATAL_ERROR "NAI Bridge Android only targets arm64-v8a (got ${ANDROID_ABI})")
 endif()

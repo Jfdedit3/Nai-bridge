@@ -83,12 +83,13 @@ jobs:
           BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/apksigner" verify --print-certs "$APK"
           LIST=$(unzip -l "$APK")
-          for f in lib/arm64-v8a/libnai_llama.so lib/arm64-v8a/libllama.so lib/arm64-v8a/libggml-base.so \
-                   lib/arm64-v8a/libggml-cpu-android_armv8.0_1.so lib/arm64-v8a/libc++_shared.so \
-                   lib/arm64-v8a/libomp.so assets/ui/index.html assets/ui/app.js \
-                   assets/direct-import.js assets/android/shim.js; do
+          for f in lib/arm64-v8a/libnai_llama.so lib/arm64-v8a/libllama.so lib/arm64-v8a/libggml.so \
+                   lib/arm64-v8a/libggml-base.so lib/arm64-v8a/libggml-cpu.so lib/arm64-v8a/libc++_shared.so \
+                   assets/ui/index.html assets/ui/app.js assets/direct-import.js assets/android/shim.js; do
             echo "$LIST" | grep -q " $f$" || { echo "Missing $f in APK"; exit 1; }
           done
+          echo "$LIST" | grep -q "libggml-cpu-android_armv9" && { echo "Unsafe armv9 CPU backend must not be packaged"; exit 1; }
+          echo "$LIST" | grep -q " lib/arm64-v8a/libomp.so$" && { echo "libomp.so must not be packaged"; exit 1; }
           "$BT/aapt2" dump badging "$APK" | grep -E "package:|native-code|sdkVersion"
           mkdir -p "$RUNNER_TEMP/out"
           cp "$APK" "$RUNNER_TEMP/out/NAI-Bridge-Android-arm64.apk"

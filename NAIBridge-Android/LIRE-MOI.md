@@ -36,7 +36,7 @@ Deux moteurs, au choix dans la liste en haut du panneau Assistant. Le bouton « 
   | Llama 3.2 3B Instruct | 2,02 Go | modèle Meta officiel |
   | Gemma 2 2B Instruct | 1,71 Go | modèle Google officiel |
 
-  L'application affiche la RAM du téléphone et prévient si un modèle est trop lourd. Le téléchargement reprend un fichier partiel s'il est interrompu, affiche la progression en Mo et la vitesse, et bascule sur un miroir si Hugging Face ne répond pas. En cas d'échec, un bouton « Réessayer » apparaît. « Importer un fichier .gguf » accepte aussi un modèle déjà présent sur le téléphone. Si un chargement échoue, un message s'affiche à la place d'un plantage ; le bouton « Copier le journal » dans Réglages permet d'envoyer le diagnostic.
+  L'application affiche la RAM du téléphone et prévient si un modèle est trop lourd. Le téléchargement reprend un fichier partiel s'il est interrompu, affiche la progression en Mo et la vitesse, et bascule sur un miroir si Hugging Face ne répond pas. En cas d'échec, un bouton « Réessayer » apparaît. « Importer un fichier .gguf » accepte aussi un modèle déjà présent sur le téléphone. Le moteur llama.cpp tourne dans un processus séparé et est compilé pour un processeur ARMv8-A de base (sans instructions dotprod/SVE/SME), afin de ne plus faire planter toute l'application sur les téléphones plus anciens. Si un chargement échoue, un message s'affiche à la place d'un plantage ; le bouton « Copier le journal » dans Réglages permet d'envoyer le diagnostic.
 - **Ollama sur votre PC** (facultatif, pour les gros modèles Dolphin 7B à 8x7B du catalogue Windows) : sur le PC, lancez `OLLAMA_HOST=0.0.0.0 ollama serve`, puis indiquez `http://<IP-du-PC>:11434` dans Réglages. Le téléphone et le PC doivent être sur le même réseau.
 
 ## Identifiants Rule34
@@ -45,6 +45,6 @@ Saisis dans Réglages, chiffrés avec une clé du Keystore Android, jamais inté
 
 ## Compilation
 
-`.github/workflows/android.yml` compile l'APK (tests unitaires, llama.cpp `b12870` via le NDK, toutes les variantes CPU ARM) et publie une release `android-<1000 + numéro du build>` qui n'est **pas** marquée « latest », pour que l'updater Windows continue de pointer vers les builds Windows.
+`.github/workflows/android.yml` compile l'APK (tests unitaires, llama.cpp `b12870` via le NDK, backend CPU ARMv8-A conservateur) et publie une release `android-<1000 + numéro du build>` qui n'est **pas** marquée « latest », pour que l'updater Windows continue de pointer vers les builds Windows.
 
 En local : JDK 17, SDK Android (plateforme 36, NDK 29.0.13113456, CMake 3.31.6), Gradle 8.14.3, puis `gradle assembleRelease` dans ce dossier.
