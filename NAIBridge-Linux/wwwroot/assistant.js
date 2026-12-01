@@ -414,6 +414,13 @@
   const start = () => { try { hookReceive(); mount(); } catch (_) {} };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
+  window.addEventListener("load", start);
   const mo = new MutationObserver(() => { if (document.body && !document.getElementById("nai-bridge-root")) start(); });
-  mo.observe(document.documentElement, { childList: true, subtree: true });
+  try { mo.observe(document.documentElement || document, { childList: true, subtree: true }); } catch (_) {}
+  let tries = 0;
+  const tick = setInterval(() => {
+    tries += 1;
+    if (document.getElementById("nai-bridge-root") || tries > 40) clearInterval(tick);
+    else start();
+  }, 250);
 })();
