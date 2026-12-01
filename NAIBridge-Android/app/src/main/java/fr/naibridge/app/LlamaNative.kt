@@ -12,9 +12,34 @@ object LlamaNative {
     @Synchronized
     fun ensureInit(nativeLibDir: String) {
         if (initialized) return
-        System.loadLibrary("nai_llama")
-        nativeInit(nativeLibDir)
-        initialized = true
+        try {
+            // Load dependencies first. libc++_shared must be in the APK; without it,
+            // loadLibrary("nai_llama") throws UnsatisfiedLinkError on first use.
+            loadOptional("c++_shared")
+            loadOptional("omp")
+            loadOptional("ggml-base")
+            loadOptional("ggml")
+            loadOptional("llama")
+            loadOptional("llama-common")
+            System.loadLibrary("nai_llama")
+            nativeInit(nativeLibDir)
+            initialized = true
+            try { CrashLog.append("llama.cpp prêt. ${nativeSystemInfo()}") } catch (_: Throwable) {}
+        } catch (t: Throwable) {
+            CrashLog.append("Échec du chargement des bibliothèques natives (dossier $nativeLibDir)", t)
+            throw IllegalStateException(
+                "Impossible de charger le moteur IA sur ce téléphone : ${t.message ?: t.javaClass.simpleName}",
+                t,
+            )
+        }
+    }
+
+    private fun loadOptional(name: String) {
+        try {
+            System.loadLibrary(name)
+        } catch (t: UnsatisfiedLinkError) {
+            CrashLog.append("Bibliothèque optionnelle non chargée : $name (${t.message})")
+        }
     }
 
     external fun nativeInit(nativeLibDir: String)

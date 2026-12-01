@@ -86,33 +86,62 @@ class LlmClient(private val context: Context, private val prefs: AppPrefs) {
     // ---------- on-device (llama.cpp) ----------
     private suspend fun local(choice: ModelChoice.Local, messages: List<ChatMessage>, o: GenOptions, status: (String) -> Unit): Generation {
         val path = choice.path ?: throw IllegalStateException("Modèle absent du téléphone : téléchargez-le d'abord.")
+        val file = File(path)
+        if (!file.isFile || !file.name.endsWith(".gguf", ignoreCase = true) || file.name.endsWith(".part", ignoreCase = true)) {
+            throw IllegalStateException("Le fichier du modèle est introuvable ou incomplet. Téléchargez-le à nouveau.")
+        }
         return withTimeout(8 * 60_000) {
             coroutineScope {
-                val watcher = launch { try { awaitCancellation() } finally { LlamaNative.nativeCancel() } }
+                val watcher = launch { try { awaitCancellation() } finally { try { LlamaNative.nativeCancel() } catch (_: Throwable) {} } }
                 try {
                     withContext(engine) {
-                        LlamaNative.ensureInit(context.applicationInfo.nativeLibraryDir)
-                        if (loadedPath != path) {
-                            post(status, "Chargement de ${choice.name} en mémoire…")
+                        try {
+                            post(status, "Chargement du modèle…")
+                            LlamaNative.ensureInit(context.applicationInfo.nativeLibraryDir)
+                            if (loadedPath != path) {
+                                post(status, "Chargement de ${choice.name} en mémoire…")
+                                loadedPath = null
+                                if (!LlamaNative.nativeLoad(path)) {
+                                    throw IllegalStateException("Impossible de charger le modèle (fichier abîmé ou mémoire insuffisante).")
+                                }
+                                loadedPath = path
+                            }
+                            val contextSize = o.context.coerceIn(512, 2048)
+                            val result = LlamaNative.nativeGenerate(
+                                messages.map { it.role }.toTypedArray(), messages.map { it.content }.toTypedArray(),
+                                contextSize, o.numPredict, o.temperature, o.topP, o.repeatPenalty, o.repeatLastN,
+                            ) { generated, prompt ->
+                                post(status, if (generated == 0) "Lecture du prompt… $prompt tokens" else "Rédaction… $generated tokens")
+                            }
+                            val reason = result.getOrNull(1).orEmpty()
+                            if (reason.startsWith("error:")) throw IllegalStateException("llama.cpp : " + reason.removePrefix("error:"))
+                            if (reason == "cancel") throw kotlinx.coroutines.CancellationException("Annulé")
+                            Generation(result.getOrNull(0).orEmpty().trim(), reason)
+                        } catch (c: kotlinx.coroutines.CancellationException) {
+                            throw c
+                        } catch (t: Throwable) {
+                            CrashLog.append("Échec du modèle ${choice.name}", t)
                             loadedPath = null
-                            if (!LlamaNative.nativeLoad(path)) throw IllegalStateException("Impossible de charger le modèle (fichier abîmé ou mémoire insuffisante).")
-                            loadedPath = path
+                            try { LlamaNative.nativeUnload() } catch (_: Throwable) {}
+                            throw IllegalStateException(frenchLoadError(t), t)
                         }
-                        val result = LlamaNative.nativeGenerate(
-                            messages.map { it.role }.toTypedArray(), messages.map { it.content }.toTypedArray(),
-                            o.context, o.numPredict, o.temperature, o.topP, o.repeatPenalty, o.repeatLastN,
-                        ) { generated, prompt ->
-                            post(status, if (generated == 0) "Lecture du prompt… $prompt tokens" else "Rédaction… $generated tokens")
-                        }
-                        val reason = result[1]
-                        if (reason.startsWith("error:")) throw IllegalStateException("llama.cpp : " + reason.removePrefix("error:"))
-                        if (reason == "cancel") throw kotlinx.coroutines.CancellationException("Annulé")
-                        Generation(result[0].trim(), reason)
                     }
                 } finally {
                     watcher.cancel()
                 }
             }
+        }
+    }
+
+    private fun frenchLoadError(t: Throwable): String {
+        val msg = (t.message ?: t.javaClass.simpleName)
+        val lower = msg.lowercase()
+        return when {
+            t is UnsatisfiedLinkError || "unsatisfied" in lower || "dlopen" in lower || "libc++" in lower ->
+                "Le moteur IA n'a pas pu démarrer (bibliothèque native manquante ou incompatible avec ce téléphone)."
+            "out of memory" in lower || "mémoire" in lower ->
+                "Mémoire insuffisante pour charger ce modèle. Essayez le modèle 1B, fermez les autres applications, puis réessayez."
+            else -> msg.ifBlank { "Le modèle n'a pas pu être utilisé." }
         }
     }
 
