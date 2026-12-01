@@ -83,6 +83,7 @@ sealed class Bridge
                 "studio" => await OpenStudio(),
                 "gallery" => ShowGallery(),
                 "import_image" => await Import(args["id"]!.GetValue<string>()),
+                "import_file" => await ImportFile(),
                 "download" => Download(args["id"]!.GetValue<string>()),
                 "get_settings" => SnapshotState(),
                 "save_credentials" => SaveCredentials(args),
@@ -192,11 +193,39 @@ sealed class Bridge
 
     string Cached(string id)
     {
-        if (id.Length == 0 || !id.All(char.IsAsciiDigit)) throw new Exception("Identifiant invalide");
         if (files.TryGetValue(id, out var known) && File.Exists(known)) return known;
+        if (id.Length == 0 || !id.All(char.IsAsciiDigit)) throw new Exception("Identifiant invalide");
         string path = Path.Combine(AppPaths.ImagesDir, id + ".png");
         if (!File.Exists(path)) throw new Exception("Image absente du cache");
         return path;
+    }
+
+    async Task<object?> ImportFile()
+    {
+        string[]? paths;
+        try
+        {
+            paths = window.ShowOpenFile(
+                "Importer une image",
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                false,
+                new (string Name, string[] Extensions)[] { ("Images", new[] { "png", "jpg", "jpeg", "webp" }) });
+        }
+        catch (Exception ex)
+        {
+            throw new Exception("Sélecteur de fichier indisponible : " + ex.Message);
+        }
+        if (paths is null || paths.Length == 0 || string.IsNullOrWhiteSpace(paths[0])) return "Import annulé";
+        var source = paths[0];
+        if (!File.Exists(source)) throw new Exception("Fichier introuvable.");
+        var id = "local-" + Guid.NewGuid().ToString("N")[..12];
+        var ext = Path.GetExtension(source);
+        if (string.IsNullOrEmpty(ext)) ext = ".png";
+        var dest = Path.Combine(AppPaths.ImagesDir, id + ext);
+        File.Copy(source, dest, true);
+        files[id] = dest;
+        await Import(id);
+        return "Image envoyée vers l'éditeur NovelAI.";
     }
 
     async Task<byte[]> Fetch(string url, int limit, CancellationToken token)

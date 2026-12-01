@@ -44,21 +44,24 @@ internal sealed class OllamaEngine
         using var r = await local.GetAsync("api/tags", timeout.Token);
         r.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(timeout.Token));
-        var installed = new Dictionary<string, long>(StringComparer.Ordinal);
+        var installed = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in doc.RootElement.GetProperty("models").EnumerateArray())
-            if (m.TryGetProperty("name", out var n) && m.TryGetProperty("size", out var size) && size.TryGetInt64(out long bytes) && n.GetString() is string name)
+        {
+            if (m.TryGetProperty("name", out var n) && n.GetString() is string name && !string.IsNullOrWhiteSpace(name))
+            {
+                long bytes = 0;
+                if (m.TryGetProperty("size", out var size) && size.TryGetInt64(out var b)) bytes = b;
                 installed[name] = bytes;
-        var models = OllamaLogic.Catalog.Select(m =>
-        {
-            long? bytes = installed.TryGetValue(m.Name, out var b) ? b : null;
-            var item = new OllamaLogic.ModelItem(m, bytes);
-            return new ModelState(m.Name, m.Download, m.Context, bytes, item.ToString());
-        }).ToArray();
+            }
+        }
+        var models = OllamaLogic.BuildModelList(installed)
+            .Select(m => new ModelState(m.Model.Name, m.Model.Download, m.Model.Context, m.Bytes, m.Label))
+            .ToArray();
         string? preferred = settings.PreferredModel;
-        if (preferred is null || models.All(m => m.Name != preferred || m.Bytes is null))
+        if (preferred is null || models.All(m => !string.Equals(m.Name, preferred, StringComparison.OrdinalIgnoreCase) || m.Bytes is null))
         {
-            var last = models.LastOrDefault(m => m.Bytes is not null);
-            preferred = last?.Name ?? OllamaLogic.Catalog[Math.Min(3, OllamaLogic.Catalog.Length - 1)].Name;
+            var firstInstalled = models.FirstOrDefault(m => m.Bytes is not null);
+            preferred = firstInstalled?.Name ?? models.FirstOrDefault()?.Name;
         }
         return new RefreshResult(true, "Ollama connecté. Sélectionnez un modèle installé ou téléchargez-le.", preferred, models);
     }
@@ -226,12 +229,13 @@ internal sealed class OllamaEngine
 
     internal async Task<EditResult> EditAsync(string user, string modelName, OllamaLogic.Snapshot snapshot, int targetIndex, CancellationToken token)
     {
-        var model = OllamaLogic.Catalog.FirstOrDefault(m => m.Name == modelName) ?? throw new InvalidOperationException("Modèle absent.");
+        if (string.IsNullOrWhiteSpace(modelName)) throw new InvalidOperationException("Modèle absent.");
+        var model = OllamaLogic.Resolve(modelName);
         var target = snapshot.Editors.FirstOrDefault(x => x.Index == targetIndex) ?? throw new InvalidOperationException("Champ introuvable.");
         int conservativeMax = model.Context <= 2048 ? 1800 : 4200;
         if (target.Text.Length > conservativeMax)
             throw new InvalidOperationException("Ce champ est trop long pour une réécriture fiable avec ce modèle. Choisis un modèle avec davantage de contexte ou utilise l'éditeur manuel.");
-        string system = "You edit one NovelAI prompt. NovelAI tags follow Danbooru names, written with spaces (looking back), weights as N::tag::. The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. Return EXACTLY two lines:\nREMOVE: tags to delete, or NONE\nADD: real Danbooru tags to add, or NONE\nKeep character, series and weighted tags unless asked. Do not invent tags. No French, no markdown, no REMOVE/ADD text inside the tags.";
+        string system = OllamaLogic.EditSystemPrompt;
         string request = "REQUEST:\n" + user + "\n\nORIGINAL FIELD:\n" + target.Text;
         var raw = await LocalGenerate(model.Name, system, request, model.Context, token);
         token.ThrowIfCancellationRequested();
@@ -260,8 +264,8 @@ internal sealed class OllamaEngine
         }
         else found = await OllamaLogic.SearchDanbooru(query, token);
         string deterministic = OllamaLogic.ApplyIntent(target.Text, intent, found) ?? "";
-        string answer = !string.IsNullOrWhiteSpace(deterministic) ? deterministic : OllamaLogic.ApplyDelta(target.Text, raw, user);
-        if (Regex.IsMatch(answer ?? "", @"(?i)\b(REMOVE|ADD|RETIRER|AJOUTER)\s*:")) answer = "";
+        string answer = !string.IsNullOrWhiteSpace(deterministic) ? deterministic : (OllamaLogic.ComposeEditedPrompt(target.Text, raw, user) ?? "");
+        if (Regex.IsMatch(answer, @"(?i)\b(REMOVE|ADD|RETIRER|AJOUTER)\s*:")) answer = OllamaLogic.ComposeEditedPrompt(target.Text, answer, user) ?? "";
         if (string.IsNullOrWhiteSpace(answer) || answer.Equals(target.Text.Trim(), StringComparison.Ordinal) || answer.Length > conservativeMax * 2)
         {
             string preview = string.IsNullOrWhiteSpace(raw) ? "(vide)" : (raw.Length > 500 ? raw[..500] + "…" : raw);
