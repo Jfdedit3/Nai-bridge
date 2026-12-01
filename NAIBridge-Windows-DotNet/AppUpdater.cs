@@ -92,26 +92,69 @@ internal static class AppUpdater
         progress.Controls.Add(status); progress.Controls.Add(bar);
         progress.Show(owner);
 
-        using var dl = new HttpRequestMessage(HttpMethod.Get, zipUrl);
-        dl.Headers.UserAgent.ParseAdd("NAIBridge-Updater");
-        dl.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        dl.Headers.Accept.ParseAdd("application/octet-stream");
-        using var dlRes = await Http.SendAsync(dl, HttpCompletionOption.ResponseHeadersRead);
-        dlRes.EnsureSuccessStatusCode();
-        long total = dlRes.Content.Headers.ContentLength ?? 0;
-        await using (var fs = File.Create(zip))
+        using var probe = new HttpRequestMessage(HttpMethod.Get, zipUrl);
+        probe.Headers.UserAgent.ParseAdd("NAIBridge-Updater");
+        probe.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        probe.Headers.Accept.ParseAdd("application/octet-stream");
+        using var probeRes = await Http.SendAsync(probe, HttpCompletionOption.ResponseHeadersRead);
+        probeRes.EnsureSuccessStatusCode();
+        long total = probeRes.Content.Headers.ContentLength ?? 0;
+        string finalUrl = probeRes.RequestMessage?.RequestUri?.ToString() ?? zipUrl;
+        probeRes.Dispose();
+
+        const int connections = 64;
+        await using (var fs = new FileStream(zip, FileMode.Create, FileAccess.Write, FileShare.Read, 65536, true))
         {
-            var buffer = new byte[65536];
-            long done = 0;
-            await using var input = await dlRes.Content.ReadAsStreamAsync();
-            int n;
-            while ((n = await input.ReadAsync(buffer)) > 0)
+            if (total <= 0)
             {
-                await fs.WriteAsync(buffer.AsMemory(0, n));
-                done += n;
-                if (total > 0) { bar.Style = ProgressBarStyle.Continuous; bar.Value = (int)Math.Min(100, done * 100 / total); }
-                status.Text = total > 0 ? $"Téléchargement… {done / 1_000_000.0:F1} / {total / 1_000_000.0:F1} Mo" : $"Téléchargement… {done / 1_000_000.0:F1} Mo";
-                progress.Refresh();
+                using var single = new HttpRequestMessage(HttpMethod.Get, finalUrl);
+                single.Headers.UserAgent.ParseAdd("NAIBridge-Updater");
+                using var singleRes = await Http.SendAsync(single, HttpCompletionOption.ResponseHeadersRead);
+                singleRes.EnsureSuccessStatusCode();
+                await singleRes.Content.CopyToAsync(fs);
+            }
+            else
+            {
+                fs.SetLength(total);
+                bar.Style = ProgressBarStyle.Continuous;
+                long done = 0;
+                long chunk = (total + connections - 1) / connections;
+                var tasks = new List<Task>();
+                for (int i = 0; i < connections; i++)
+                {
+                    long startByte = i * chunk;
+                    if (startByte >= total) break;
+                    long endByte = Math.Min(total - 1, startByte + chunk - 1);
+                    int index = i;
+                    tasks.Add(Task.Run(async () =>
+                    {
+                        using var part = new HttpRequestMessage(HttpMethod.Get, finalUrl);
+                        part.Headers.UserAgent.ParseAdd("NAIBridge-Updater");
+                        part.Headers.Range = new RangeHeaderValue(startByte, endByte);
+                        using var partRes = await Http.SendAsync(part, HttpCompletionOption.ResponseHeadersRead);
+                        partRes.EnsureSuccessStatusCode();
+                        await using var input = await partRes.Content.ReadAsStreamAsync();
+                        var buffer = new byte[65536];
+                        long offset = startByte;
+                        int n;
+                        while ((n = await input.ReadAsync(buffer)) > 0)
+                        {
+                            lock (fs)
+                            {
+                                fs.Position = offset;
+                                fs.Write(buffer, 0, n);
+                            }
+                            offset += n;
+                            long now = Interlocked.Add(ref done, n);
+                            if (now % (256 * 1024) < 65536)
+                            {
+                                int pct = (int)Math.Min(100, now * 100 / total);
+                                progress.BeginInvoke(() => { bar.Value = pct; status.Text = $"Téléchargement {connections} connexions… {now / 1_000_000.0:F1} / {total / 1_000_000.0:F1} Mo"; });
+                            }
+                        }
+                    }));
+                }
+                await Task.WhenAll(tasks);
             }
         }
         status.Text = "Extraction des fichiers…";
