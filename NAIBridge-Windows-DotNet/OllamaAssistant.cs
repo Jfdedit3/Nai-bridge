@@ -289,7 +289,7 @@ internal static class OllamaAssistant
                     if(!danbooru.Contains(hit, StringComparer.OrdinalIgnoreCase)) danbooru.Add(hit);
                 if(danbooru.Count>=12) break;
             }
-            string deterministic=StripFrench(target.Text, user)??ChangeClothes(target.Text, user)??DeterministicEdit(target.Text, user, danbooru)??"";
+            string deterministic=StripFrench(target.Text, user)??ChangeClothes(target.Text, user)??AddArtists(target.Text, user)??DeterministicEdit(target.Text, user, danbooru)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -411,6 +411,16 @@ internal static class OllamaAssistant
         }
 
 
+
+        static string? AddArtists(string original, string request)
+        {
+            if(!Regex.IsMatch(request,@"(?i)tag.?artist|artiste|artist tag")) return null;
+            var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
+            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            foreach(var t in new[]{"blackwhiplash","maruzyrukun","eigaka"})
+                if(seen.Add(t)) tags.Add(t);
+            return string.Join(", ", tags);
+        }
         static string? ChangeClothes(string original, string request)
         {
             if(!Regex.IsMatch(request,@"(?i)vêtement|vetement|habit|clothing|tenue|outfit|bikini|maillot")) return null;
@@ -506,7 +516,9 @@ internal static class OllamaAssistant
             }
         }
         static bool IsGarbageTag(string tag){
-            if(tag.Length<2||tag.Length>80) return true;
+            if(tag.Length<2||tag.Length>60) return true;
+            if(tag.Count(c=>c=='_')>=4) return true;
+            if(Regex.IsMatch(tag,@"(?i)danbooru_tags|zenless_zone_zero_futanari")) return true;
             if(Regex.IsMatch(tag,@"(?i)^(je veux|améliore|ameliore|change|ajoute|modifie|supprime)\b")) return true;
             var parts=tag.Split(new[]{' ','_'},StringSplitOptions.RemoveEmptyEntries);
             if(parts.Length>=2&&parts[0].Equals(parts[^1],StringComparison.OrdinalIgnoreCase)) return true;
