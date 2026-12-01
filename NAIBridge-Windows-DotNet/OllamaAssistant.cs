@@ -455,8 +455,14 @@ internal static class OllamaAssistant
             if(!change) return null;
             var tags=SplitTags(original).Where(t=>!IsClothing(t)).ToList();
             var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
-            foreach(var t in new[]{"lingerie","black lingerie","see-through clothes","lace trim"})
-                if(seen.Add(t)) tags.Add(t);
+            var target=Regex.Match(request,@"(?i)(?:en|par|to|into|vers)\s+(.+)$");
+            string[] add;
+            if(target.Success){
+                string asked=target.Groups[1].Value.Trim().Trim('.','!');
+                if(Regex.IsMatch(asked,@"(?i)full\s*cloth")) asked="fully clothed";
+                add=new[]{asked};
+            } else add=new[]{"lingerie","black lingerie","see-through clothes","lace trim"};
+            foreach(var t in add) if(seen.Add(t)) tags.Add(t);
             return string.Join(", ", tags);
         }
         static bool IsClothing(string tag)
