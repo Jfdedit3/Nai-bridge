@@ -1,0 +1,13 @@
+# NAI Bridge — Linux
+
+Même application que la version Windows : galerie Rule34 (PNG NovelAI vérifiés), import dans l’éditeur, assistant Ollama, confirmation d’âge 18+, politique des posts « modifiés », et mises à jour via les paquets `.deb`.
+
+Les identifiants Rule34 ne sont **pas** inclus dans le paquet public. Entrez votre `user_id` et votre `api_key` dans Réglages. Ils sont stockés localement dans `~/.config/nai-bridge/credentials.json` (droits 600). L’adresse Ollama et une clé Web Search optionnelle vont dans `~/.config/nai-bridge/settings.json`.
+
+Pour utiliser Ollama sur un PC du réseau :
+
+```bash
+OLLAMA_HOST=0.0.0.0 ollama serve
+```
+
+Puis, dans Réglages, indiquez par exemple `http://192.168.1.10:11434`.

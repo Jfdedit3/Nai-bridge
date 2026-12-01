@@ -1,0 +1,29 @@
+:root{color-scheme:dark;font-family:Segoe UI,sans-serif;background:#17151a;color:#fafafa}
+body{margin:0}
+header{display:flex;gap:8px;align-items:center;padding:10px;position:sticky;top:0;background:#201e24;flex-wrap:wrap;z-index:5}
+strong{color:#ff713e;margin-right:auto}
+button,select,input{background:#2c2931;border:1px solid #3d3944;color:inherit;border-radius:6px;padding:7px;cursor:pointer}
+button:hover{border-color:#ff713e}
+button:disabled{opacity:.5;cursor:not-allowed}
+#status{font-size:12px;color:#aaa;margin:8px 12px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;padding:8px}
+article{background:#201e24;border-radius:8px;overflow:hidden}
+article img{width:100%;height:300px;object-fit:contain;background:#111}
+article footer{display:flex;gap:5px;padding:6px}
+article footer span{margin-right:auto;font-size:12px}
+dialog{border:1px solid #3d3944;border-radius:10px;max-width:480px;background:#201e24;color:inherit}
+dialog h2,dialog h3{margin:0 0 8px}
+dialog h3{margin-top:16px;color:#ff713e;font-size:14px}
+label{display:block;margin:12px 0}
+input{display:block;width:90%}
+dialog p,.muted{font-size:12px;color:#bbb}
+code{font-size:11px;color:#ffd0c0}
+.actions{display:flex;gap:8px;margin-top:12px}
+#age-gate{position:fixed;inset:0;background:#17151a;z-index:20;display:flex;align-items:center;justify-content:center;padding:24px}
+#age-gate[hidden]{display:none}
+#age-gate .panel{max-width:530px;background:#201e24;border:1px solid #3d3944;border-radius:12px;padding:22px}
+#age-gate h1{font-size:20px;margin:0 0 12px}
+#age-gate .check{display:flex;align-items:center;gap:8px}
+#age-gate .check input{width:auto}
+.error{color:#ff6b6b;min-height:1.2em}
+#version{margin-right:8px}

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>NAI Bridge</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="age-gate" hidden>
+    <form id="age-form" class="panel">
+      <h1>Accès réservé aux personnes majeures (18+)</h1>
+      <p>Cette application donne accès à des sources réservées aux adultes. Indiquez votre date de naissance. Seul le statut de confirmation est conservé localement pendant 30 jours dans <code>~/.config/nai-bridge</code>. Il s’agit d’une déclaration, pas d’une vérification d’identité.</p>
+      <label>Date de naissance <input id="birth" type="date" required></label>
+      <label class="check"><input id="attest" type="checkbox"> Je certifie avoir au moins 18 ans.</label>
+      <p id="age-error" class="error"></p>
+      <div class="actions">
+        <button type="submit" id="age-accept" disabled>Confirmer</button>
+        <button type="button" id="age-quit">Quitter</button>
+      </div>
+    </form>
+  </div>
+  <header>
+    <strong>NAI BRIDGE ✦</strong>
+    <span>novelai</span>
+    <span id="version" class="muted"></span>
+    <select id="medium">
+      <option value="all">Tout</option>
+      <option value="2d">2D</option>
+      <option value="3d">3D</option>
+    </select>
+    <button id="search">↻</button>
+    <button id="prev">‹</button>
+    <span id="page">1</span>
+    <button id="next">›</button>
+    <button id="stop">Arrêter</button>
+    <button id="favorites">★</button>
+    <button id="studio">NovelAI</button>
+    <button id="settings">Réglages</button>
+    <button id="updates">Mises à jour</button>
+    <button id="reset-age">Accès 18+</button>
+  </header>
+  <p id="status">PNG originaux et métadonnées vérifiées.</p>
+  <main id="gallery"></main>
+  <dialog id="config">
+    <form id="settings-form">
+      <h2>Réglages</h2>
+      <h3>Rule34 API</h3>
+      <p>Les identifiants sont enregistrés uniquement sur cet ordinateur, dans <code>~/.config/nai-bridge/credentials.json</code> (droits 600). Ils ne sont pas inclus dans le paquet.</p>
+      <label>User ID <input id="uid" required pattern="[0-9]+" autocomplete="off"></label>
+      <label>Clé API <input id="key" type="password" required autocomplete="off"></label>
+      <h3>Ollama</h3>
+      <p>Par défaut <code>http://127.0.0.1:11434</code>. Pour un PC sur le réseau, lancez <code>OLLAMA_HOST=0.0.0.0 ollama serve</code> et indiquez ici l’adresse, par exemple <code>http://192.168.1.10:11434</code>.</p>
+      <label>Adresse du serveur <input id="ollama-url" placeholder="http://127.0.0.1:11434"></label>
+      <label>Clé Ollama Web Search (optionnelle) <input id="ollama-key" type="password" autocomplete="off"></label>
+      <div class="actions">
+        <button>Enregistrer</button>
+        <button type="button" id="close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="app.js"></script>
+</body>
+</html>
