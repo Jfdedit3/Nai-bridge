@@ -26,7 +26,7 @@ sealed class Bridge
     readonly OllamaEngine ollama = new();
     readonly object gate = new();
     PhotinoWindow window = null!;
-    PhotinoWindow? studio;
+    bool userScriptInstalled;
     CancellationTokenSource? search;
     CancellationTokenSource? assistantWork;
     AppSettings settings = AppSettings.Load();
@@ -46,7 +46,8 @@ sealed class Bridge
             .SetUseOsDefaultLocation(false)
             .SetGrantBrowserPermissions(true)
             .SetDevToolsEnabled(false)
-            .RegisterWebMessageReceivedHandler(OnGalleryMessage)
+            .RegisterWindowCreatedHandler((_, _) => EnsureStudioUserScript())
+            .RegisterWebMessageReceivedHandler(OnMessage)
             .Load(Path.Combine(AppPaths.UiDir, "index.html"));
         window.WaitForClose();
         search?.Cancel();
@@ -54,9 +55,9 @@ sealed class Bridge
         client.Dispose();
     }
 
-    void OnGalleryMessage(object? sender, string message) => _ = HandleGallery(message);
+    void OnMessage(object? sender, string message) => _ = HandleMessage(message);
 
-    async Task HandleGallery(string message)
+    async Task HandleMessage(string message)
     {
         JsonObject? payload = null;
         try
@@ -73,13 +74,23 @@ sealed class Bridge
                 "quit" => Quit(),
                 "search" => await Search(args),
                 "stop" => Stop(),
-                "studio" => OpenStudio(),
+                "studio" => await OpenStudio(),
+                "gallery" => ShowGallery(),
                 "import_image" => await Import(args["id"]!.GetValue<string>()),
                 "download" => Download(args["id"]!.GetValue<string>()),
                 "get_settings" => SnapshotState(),
                 "save_credentials" => SaveCredentials(args),
                 "save_settings" => SaveSettings(args),
                 "check_update" => await CheckUpdate(),
+                "ollama_refresh" => await RefreshOllama(),
+                "ollama_install" => await InstallOllama(args["model"]?.ToString() ?? ""),
+                "ollama_preferred" => RememberModel(args["model"]?.ToString()),
+                "ollama_chat" => await Chat(args, false),
+                "ollama_analyze" => await Chat(args, true),
+                "ollama_edit" => await Edit(args),
+                "ollama_stop" => StopAssistant(),
+                "ollama_settings" => SnapshotState(),
+                "ollama_save_settings" => SaveSettings(args),
                 _ => throw new Exception("Commande inconnue")
             };
             if (payload["request"] is JsonNode request)
@@ -254,77 +265,49 @@ sealed class Bridge
         return new { items, cursor, exhausted };
     }
 
-    object? OpenStudio()
+    void EnsureStudioUserScript()
     {
-        if (studio is not null)
+        if (userScriptInstalled) return;
+        try
         {
-            try { studio.SetTopMost(true); studio.SetTopMost(false); } catch { }
-            return null;
+            var js = Encoding.UTF8.GetString(AppPaths.Resource("assistant.js"));
+            userScriptInstalled = PhotinoJs.InjectUserScript(window, js);
         }
-        importScriptReady = false;
-        var created = false;
-        studio = new PhotinoWindow(window)
-            .SetTitle("NAI Bridge — NovelAI")
-            .SetUseOsDefaultSize(false)
-            .SetSize(1360, 900)
-            .SetMinWidth(850)
-            .SetMinHeight(700)
-            .SetGrantBrowserPermissions(true)
-            .SetDevToolsEnabled(false)
-            .RegisterWindowCreatedHandler((_, _) =>
-            {
-                if (created || studio is null) return;
-                created = true;
-                try
-                {
-                    var js = Encoding.UTF8.GetString(AppPaths.Resource("assistant.js"));
-                    PhotinoJs.InjectUserScript(studio, js);
-                }
-                catch { /* Eval fallback after load. */ }
-            })
-            .RegisterWebMessageReceivedHandler(OnStudioMessage)
-            .RegisterWindowClosingHandler((_, _) =>
-            {
-                studio = null;
-                importScriptReady = false;
-                assistantWork?.Cancel();
-                return false;
-            })
-            .Load("https://novelai.net/image");
+        catch { /* Eval fallback after navigation. */ }
+    }
+
+    static bool IsNovelAiImage(string? href)
+    {
+        if (string.IsNullOrWhiteSpace(href)) return false;
+        href = href.Trim().Trim('"');
+        return Uri.TryCreate(href, UriKind.Absolute, out var uri)
+            && uri.Scheme == "https"
+            && (uri.Host == "novelai.net" || uri.Host.EndsWith(".novelai.net"))
+            && (uri.AbsolutePath == "/image" || uri.AbsolutePath.StartsWith("/image/"));
+    }
+
+    async Task<object?> OpenStudio()
+    {
+        EnsureStudioUserScript();
+        window.SetTitle("NAI Bridge — NovelAI");
+        bool already = false;
+        try { already = IsNovelAiImage(await PhotinoJs.Evaluate(window, "location.href")); }
+        catch { }
+        if (!already)
+        {
+            importScriptReady = false;
+            window.Load("https://novelai.net/image");
+        }
         return null;
     }
 
-    void OnStudioMessage(object? sender, string message) => _ = HandleStudio(message);
-
-    async Task HandleStudio(string message)
+    object? ShowGallery()
     {
-        JsonObject? payload = null;
-        try
-        {
-            payload = JsonNode.Parse(message)?.AsObject();
-            if (payload is null) return;
-            var args = payload["args"]?.AsObject() ?? new JsonObject();
-            object? result = payload["cmd"]!.GetValue<string>() switch
-            {
-                "ollama_refresh" => await RefreshOllama(),
-                "ollama_install" => await InstallOllama(args["model"]?.ToString() ?? ""),
-                "ollama_preferred" => RememberModel(args["model"]?.ToString()),
-                "ollama_chat" => await Chat(args, false),
-                "ollama_analyze" => await Chat(args, true),
-                "ollama_edit" => await Edit(args),
-                "ollama_stop" => StopAssistant(),
-                "ollama_settings" => SnapshotState(),
-                "ollama_save_settings" => SaveSettings(args),
-                _ => throw new Exception("Commande inconnue")
-            };
-            if (payload["request"] is JsonNode request && studio is not null)
-                Reply(studio, request.GetValue<int>(), result, null);
-        }
-        catch (Exception ex)
-        {
-            if (payload?["request"] is JsonNode request && studio is not null)
-                Reply(studio, request.GetValue<int>(), null, ex.Message);
-        }
+        importScriptReady = false;
+        assistantWork?.Cancel();
+        window.SetTitle("NAI Bridge");
+        window.Load(Path.Combine(AppPaths.UiDir, "index.html"));
+        return null;
     }
 
     object RememberModel(string? name)
@@ -360,7 +343,7 @@ sealed class Bridge
         {
             await ollama.InstallAsync(model, (pct, text) =>
             {
-                if (studio is not null) Push(studio, new { pullProgress = true, pct, text });
+                Push(window, new { pullProgress = true, pct, text });
             }, cts.Token);
             return await RefreshOllama();
         }
@@ -397,9 +380,9 @@ sealed class Bridge
                 var modelInfo = OllamaLogic.Catalog.FirstOrDefault(m => m.Name == model);
                 int context = modelInfo?.Context ?? 4096;
                 var query = await ollama.PrepareWebQuery(model, context, user, cts.Token);
-                if (!string.IsNullOrWhiteSpace(query) && studio is not null)
+                if (!string.IsNullOrWhiteSpace(query))
                 {
-                    var confirm = studio.ShowMessage(
+                    var confirm = window.ShowMessage(
                         "Recherche Internet",
                         "Rechercher sur Internet :\n" + query + " ?",
                         PhotinoDialogButtons.YesNo,
@@ -408,7 +391,7 @@ sealed class Bridge
                     {
                         var refs = new StringBuilder();
                         evidence = await ollama.ResearchAsync(query, context, settings.OllamaWebSearchKey, cts.Token, refs);
-                        if (studio is not null) Push(studio, new { sources = refs.Length == 0 ? "Aucun résultat trouvé." : refs.ToString() });
+                        Push(window, new { sources = refs.Length == 0 ? "Aucun résultat trouvé." : refs.ToString() });
                     }
                 }
             }
@@ -443,15 +426,11 @@ sealed class Bridge
 
     async Task WaitStudioReady()
     {
-        if (studio is null) throw new Exception("Fenêtre NovelAI fermée.");
-        for (int i = 0; i < 40; i++)
+        for (int i = 0; i < 60; i++)
         {
             try
             {
-                var href = await PhotinoJs.Evaluate(studio, "location.href");
-                if (href is not null && Uri.TryCreate(href.Trim('"'), UriKind.Absolute, out var uri)
-                    && uri.Scheme == "https" && (uri.Host == "novelai.net" || uri.Host.EndsWith(".novelai.net"))
-                    && (uri.AbsolutePath == "/image" || uri.AbsolutePath.StartsWith("/image/")))
+                if (IsNovelAiImage(await PhotinoJs.Evaluate(window, "location.href")))
                     return;
             }
             catch { }
@@ -462,34 +441,33 @@ sealed class Bridge
 
     async Task EnsureImportScript()
     {
-        if (studio is null) throw new Exception("Fenêtre NovelAI fermée.");
         if (importScriptReady)
         {
-            var exists = await PhotinoJs.Evaluate(studio, "typeof window.naiBridgeImport");
+            var exists = await PhotinoJs.Evaluate(window, "typeof window.naiBridgeImport");
             if (exists?.Trim('"') == "function") return;
         }
         var script = Encoding.UTF8.GetString(AppPaths.Resource("direct-import.js"));
-        await PhotinoJs.Evaluate(studio, script + "\ntrue");
+        await PhotinoJs.Evaluate(window, script + "\ntrue");
         var assistant = Encoding.UTF8.GetString(AppPaths.Resource("assistant.js"));
-        try { await PhotinoJs.Evaluate(studio, assistant + "\ntrue"); } catch { }
+        try { await PhotinoJs.Evaluate(window, assistant + "\ntrue"); } catch { }
         importScriptReady = true;
     }
 
     async Task<object?> Import(string id)
     {
         var bytes = await File.ReadAllBytesAsync(Cached(id));
-        OpenStudio();
+        await OpenStudio();
         await WaitStudioReady();
         await EnsureImportScript();
         string b64 = Convert.ToBase64String(bytes);
-        await PhotinoJs.Evaluate(studio!, "window.__naiImportBuf=''; true");
+        await PhotinoJs.Evaluate(window, "window.__naiImportBuf=''; true");
         const int chunk = 24000;
         for (int i = 0; i < b64.Length; i += chunk)
         {
             var part = b64.Substring(i, Math.Min(chunk, b64.Length - i));
-            await PhotinoJs.Evaluate(studio!, "window.__naiImportBuf+= " + JsonSerializer.Serialize(part) + "; true");
+            await PhotinoJs.Evaluate(window, "window.__naiImportBuf+= " + JsonSerializer.Serialize(part) + "; true");
         }
-        await PhotinoJs.Evaluate(studio!, "window.naiBridgeImport('data:image/png;base64,'+window.__naiImportBuf,'linux'); true", 30000);
+        await PhotinoJs.Evaluate(window, "window.naiBridgeImport('data:image/png;base64,'+window.__naiImportBuf,'linux'); true", 30000);
         return null;
     }
 
