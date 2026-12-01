@@ -128,11 +128,11 @@ internal static class AppUpdater
         string exe=Path.Combine(target,"NAI-Bridge.exe");
         status.Text="Installation détectée :\n"+target+"\nRemplacement des fichiers…";
         progress.Refresh();
-        File.WriteAllText(script,$@"
+        string body=@"
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
-$src = '{extract.Replace("'","''")}'
-$dst = '{target.Replace("'","''")}'
+$src = '__SRC__'
+$dst = '__DST__'
 $log = Join-Path $env:LOCALAPPDATA 'NAIBridgeWindows\update.log'
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'Installation NAI Bridge'
@@ -140,22 +140,27 @@ $form.Width = 520; $form.Height = 160
 $form.StartPosition = 'CenterScreen'
 $label = New-Object System.Windows.Forms.Label
 $label.Left = 16; $label.Top = 16; $label.Width = 470; $label.Height = 70
-$label.Text = "Ancien dossier :`n$dst`nRemplacement des fichiers…"
+$label.Text = ('Ancien dossier :' + [Environment]::NewLine + $dst + [Environment]::NewLine + 'Remplacement des fichiers...')
 $form.Controls.Add($label)
 $form.Show()
 $form.Refresh()
-$pidWait = {Environment.ProcessId}
-while (Get-Process -Id $pidWait -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 400 }}
+$pidWait = __PID__
+while (Get-Process -Id $pidWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 400 }
 Start-Sleep -Seconds 1
-if (-not (Test-Path $dst)) {{ New-Item -ItemType Directory -Path $dst | Out-Null }}
+if (-not (Test-Path $dst)) { New-Item -ItemType Directory -Path $dst | Out-Null }
 Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force
-$label.Text = "Fichiers remplacés dans :`n$dst`nRelance…"
+$label.Text = ('Fichiers remplaces dans :' + [Environment]::NewLine + $dst + [Environment]::NewLine + 'Relance...')
 $form.Refresh()
 Add-Content -LiteralPath $log -Value ((Get-Date).ToString('s') + ' fichiers remplaces dans ' + $dst)
 Start-Sleep -Seconds 1
-Start-Process -FilePath '{exe.Replace("'","''")}'
+Start-Process -FilePath '__EXE__'
 $form.Close()
-");
+";
+        body=body.Replace("__SRC__", extract.Replace("'","''"))
+            .Replace("__DST__", target.Replace("'","''"))
+            .Replace("__EXE__", exe.Replace("'","''"))
+            .Replace("__PID__", Environment.ProcessId.ToString());
+        File.WriteAllText(script, body);
         Process.Start(new ProcessStartInfo
         {
             FileName="powershell.exe",
