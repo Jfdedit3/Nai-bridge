@@ -1,14 +1,20 @@
 package fr.naibridge.app
 
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.InetSocketAddress
+import java.io.OutputStream
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class HttpDownloadTest {
     @Test fun catalogSourcesPointAtHuggingFaceAndMirror() {
@@ -18,16 +24,13 @@ class HttpDownloadTest {
         assertTrue(model.sources[0].endsWith("?download=true"))
         assertEquals(model.sources[1], model.sources[0].removeSuffix("?download=true"))
         assertTrue(model.sources[2].startsWith("https://hf-mirror.com/bartowski/Dolphin3.0-Llama3.2-1B-GGUF/"))
-        Catalog.local.forEach { m ->
-            assertEquals(m.bytes, m.bytes)
-            assertEquals(3, m.sources.size)
-        }
+        Catalog.local.forEach { m -> assertEquals(3, m.sources.size) }
     }
 
     @Test fun followsCrossHostRedirectAndWritesFile() = withServers { a, b ->
         val payload = ByteArray(200_000) { (it % 251).toByte() }
-        b.handler("/file.bin") { send(200, payload) }
-        a.handler("/go") { redirect(302, "http://127.0.0.1:${b.port}/file.bin") }
+        b.handle("/file.bin") { send(200, payload) }
+        a.handle("/go") { redirect(302, "http://127.0.0.1:${b.port}/file.bin") }
         val part = File(dir, "out.part")
         runBlocking { Http.downloadResumable(listOf("http://127.0.0.1:${a.port}/go"), part, payload.size.toLong()) }
         assertTrue(part.exists())
@@ -36,7 +39,7 @@ class HttpDownloadTest {
 
     @Test fun resumesFromPartialFileWithRange() = withServers { a, _ ->
         val payload = ByteArray(80_000) { (it % 199).toByte() }
-        a.handler("/model.gguf") { range(payload) }
+        a.handle("/model.gguf") { range(payload) }
         val part = File(dir, "model.gguf.part")
         part.writeBytes(payload.copyOfRange(0, 30_000))
         val reports = mutableListOf<DownloadProgress>()
@@ -48,8 +51,8 @@ class HttpDownloadTest {
 
     @Test fun fallsBackToSecondUrlWhenFirstFails() = withServers { a, b ->
         val payload = "GGUF-fallback-ok".toByteArray()
-        a.handler("/missing") { send(500, "boom".toByteArray()) }
-        b.handler("/ok") { send(200, payload) }
+        a.handle("/missing") { send(500, "boom".toByteArray()) }
+        b.handle("/ok") { send(200, payload) }
         val part = File(dir, "fb.part")
         runBlocking {
             Http.downloadResumable(
@@ -62,8 +65,8 @@ class HttpDownloadTest {
     }
 
     @Test fun reportsErrorWhenEveryUrlFails() = withServers { a, b ->
-        a.handler("/a") { send(404, "no".toByteArray()) }
-        b.handler("/b") { send(403, "nope".toByteArray()) }
+        a.handle("/a") { send(404, "no".toByteArray()) }
+        b.handle("/b") { send(403, "nope".toByteArray()) }
         val part = File(dir, "none.part")
         try {
             runBlocking {
@@ -82,53 +85,113 @@ class HttpDownloadTest {
 
     private val dir: File get() = File(System.getProperty("java.io.tmpdir"), "nai-http-tests").apply { mkdirs() }
 
-    private fun withServers(test: (Server, Server) -> Unit) {
-        Server().use { a ->
-            Server().use { b ->
+    private fun withServers(test: (TinyServer, TinyServer) -> Unit) {
+        TinyServer().use { a ->
+            TinyServer().use { b ->
                 test(a, b)
             }
         }
     }
+}
 
-    private class Server : AutoCloseable {
-        private val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            executor = Executors.newCachedThreadPool()
-            start()
+/** Minimal HTTP/1.1 server so unit tests do not depend on jdk.httpserver (absent from the Android test classpath). */
+private class TinyServer : AutoCloseable {
+    private val socket = ServerSocket(0)
+    private val routes = HashMap<String, (TinyExchange) -> Unit>()
+    private val pool = Executors.newCachedThreadPool()
+    val port: Int get() = socket.localPort
+
+    init {
+        thread(isDaemon = true, name = "tiny-http-$port") {
+            try {
+                while (!socket.isClosed) {
+                    val client = try { socket.accept() } catch (_: Exception) { break }
+                    pool.execute { serve(client) }
+                }
+            } catch (_: Exception) { }
         }
-        val port: Int get() = http.address.port
-        fun handler(path: String, body: com.sun.net.httpserver.HttpExchange.() -> Unit) {
-            http.createContext(path) { ex ->
-                try { ex.body() } catch (_: Exception) { ex.close() }
+    }
+
+    fun handle(path: String, body: TinyExchange.() -> Unit) {
+        routes[path] = body
+    }
+
+    private fun serve(client: Socket) {
+        client.soTimeout = 5_000
+        try {
+            val input = BufferedInputStream(client.getInputStream())
+            val headerBytes = ByteArrayOutputStream()
+            var last = 0
+            while (true) {
+                val b = input.read()
+                if (b < 0) return
+                headerBytes.write(b)
+                if (last == '\n'.code && b == '\n'.code) break
+                last = if (b == '\r'.code) last else b
             }
+            val header = headerBytes.toString(StandardCharsets.US_ASCII.name())
+            val requestLine = header.lineSequence().firstOrNull().orEmpty()
+            val parts = requestLine.split(' ')
+            val path = parts.getOrNull(1)?.substringBefore('?') ?: "/"
+            val headers = HashMap<String, String>()
+            header.lineSequence().drop(1).forEach { line ->
+                val i = line.indexOf(':')
+                if (i > 0) headers[line.substring(0, i).trim().lowercase()] = line.substring(i + 1).trim()
+            }
+            val exchange = TinyExchange(client.getOutputStream(), path, headers)
+            val handler = routes[path]
+            if (handler == null) exchange.send(404, "not found".toByteArray())
+            else handler(exchange)
+        } catch (_: Exception) {
+        } finally {
+            try { client.close() } catch (_: Exception) { }
         }
-        override fun close() {
-            http.stop(0)
-            (http.executor as? java.util.concurrent.ExecutorService)?.shutdownNow()
-        }
+    }
+
+    override fun close() {
+        try { socket.close() } catch (_: Exception) { }
+        pool.shutdownNow()
+        pool.awaitTermination(1, TimeUnit.SECONDS)
     }
 }
 
-private fun com.sun.net.httpserver.HttpExchange.send(code: Int, body: ByteArray, headers: Map<String, String> = emptyMap()) {
-    headers.forEach { (k, v) -> responseHeaders.add(k, v) }
-    responseHeaders.add("Content-Type", "application/octet-stream")
-    sendResponseHeaders(code, body.size.toLong())
-    responseBody.use { it.write(body) }
-}
+private class TinyExchange(
+    private val output: OutputStream,
+    val path: String,
+    val headers: Map<String, String>,
+) {
+    fun header(name: String): String? = headers[name.lowercase()]
 
-private fun com.sun.net.httpserver.HttpExchange.redirect(code: Int, location: String) {
-    responseHeaders.add("Location", location)
-    sendResponseHeaders(code, -1)
-    close()
-}
+    fun send(code: Int, body: ByteArray, extra: Map<String, String> = emptyMap()) {
+        val reason = when (code) {
+            200 -> "OK"; 206 -> "Partial Content"; 302 -> "Found"; 403 -> "Forbidden"; 404 -> "Not Found"; 500 -> "Error"
+            else -> "OK"
+        }
+        val text = StringBuilder()
+        text.append("HTTP/1.1 $code $reason\r\n")
+        text.append("Content-Type: application/octet-stream\r\n")
+        text.append("Content-Length: ${body.size}\r\n")
+        extra.forEach { (k, v) -> text.append("$k: $v\r\n") }
+        text.append("Connection: close\r\n\r\n")
+        output.write(text.toString().toByteArray(StandardCharsets.US_ASCII))
+        output.write(body)
+        output.flush()
+    }
 
-private fun com.sun.net.httpserver.HttpExchange.range(payload: ByteArray) {
-    val header = requestHeaders.getFirst("Range")
-    if (header != null) {
-        val start = Regex("bytes=(\\d+)-").find(header)!!.groupValues[1].toInt()
-        val slice = payload.copyOfRange(start, payload.size)
-        responseHeaders.add("Content-Range", "bytes $start-${payload.size - 1}/${payload.size}")
-        send(206, slice)
-    } else {
-        send(200, payload)
+    fun redirect(code: Int, location: String) {
+        val text = "HTTP/1.1 $code Found\r\nLocation: $location\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        output.write(text.toByteArray(StandardCharsets.US_ASCII))
+        output.flush()
+    }
+
+    fun range(payload: ByteArray) {
+        val header = header("Range")
+        if (header != null) {
+            val start = Regex("bytes=(\\d+)-").find(header)!!.groupValues[1].toInt()
+            val slice = payload.copyOfRange(start, payload.size)
+            send(206, slice, mapOf("Content-Range" to "bytes $start-${payload.size - 1}/${payload.size}"))
+        } else {
+            send(200, payload)
+        }
     }
 }
