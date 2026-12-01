@@ -290,11 +290,15 @@ internal static class OllamaAssistant
                 if(danbooru.Count>=12) break;
             }
             var intent=ExtractIntent(user);
+            string query=intent.Kind=="clothes"&&Regex.IsMatch(intent.Target,@"(?i)vêtement|vetement|habit|tenue")
+                ? "lingerie"
+                : intent.Target;
             var found=intent.Kind=="artist"
                 ? await SearchDanbooruArtists(target.Text, token)
-                : await SearchDanbooru(intent.Target, token);
+                : await SearchDanbooru(query, token);
             string deterministic=ApplyIntent(target.Text, intent, found)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
+            if(Regex.IsMatch(answer??"",@"(?i)\b(REMOVE|ADD|RETIRER|AJOUTER)\s*:")) answer="";
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
                 string preview=string.IsNullOrWhiteSpace(raw)? "(vide)" : (raw.Length>500?raw[..500]+"…":raw);
@@ -595,7 +599,7 @@ internal static class OllamaAssistant
                 if(seen.Add(tag)) result.Add(tag);
             }
             foreach(var tag in add) if(seen.Add(tag)) result.Add(tag);
-            if(result.Count==0) result.AddRange(SplitTags(cleaned).Where(tag=>!IsGarbageTag(tag)));
+            if(result.Count==0) return "";
             return string.Join(", ", result);
         }
         static IEnumerable<string> SplitTags(string? s){
