@@ -27,7 +27,7 @@ object PromptTools {
 
     val EDIT_WORDS = ci("(?:modifi$W*|corrig$W*|amélior$W*|amelior$W*|ajout$W*|retir$W*|supprim$W*|remplac$W*|chang$W*|optimis$W*|réécri$W*|reecri$W*|enlev$W*|vire$W*|rewrite|edit|improve|change|remove|delete|ne met pas|pas de tag|français|francais)\\b")
 
-    fun wantsEdit(request: String): Boolean = EDIT_WORDS.containsMatchIn(request)
+    fun wantsEdit(request: String): Boolean = EDIT_WORDS.containsMatchIn(request) || Clothing.isChange(request)
 
     fun requestedField(request: String): Int? =
         ci("\\bchamp\\s*#?\\s*(\\d+)\\b").find(request)?.groupValues?.get(1)?.toIntOrNull()
@@ -55,8 +55,7 @@ object PromptTools {
         return tag.length >= 4 && !tag.contains('_')
     }
 
-    fun isClothing(tag: String): Boolean =
-        ci("\\b(bikini|swimsuit|maillot|dress|shirt|skirt|bra|panties|lingerie|clothes|uniform|outfit|apron|leotard|stockings|thighhighs|garter|nude|naked)\\b").containsMatchIn(tag)
+    fun isClothing(tag: String): Boolean = Clothing.isClothing(tag)
 
     fun isRepetitive(value: String): Boolean {
         val words = rx("[\\p{L}\\p{N}]+").findAll(value.lowercase()).map { it.value }.toList()
@@ -93,7 +92,7 @@ object PromptTools {
         target = ci("^(des|les|de|du|d'|d’)?\\s*tags?\\s+").replace(target, "").trim()
         if (target.isEmpty()) target = r
         val kind = when {
-            ci("vêtement|vetement|habit|tenue|outfit|clothing|bikini|nude|clothed").containsMatchIn(r) -> "clothes"
+            Clothing.isChange(r) || ci("vêtement|vetement|habit|tenue|outfit|clothing|bikini|nude|clothed").containsMatchIn(r) -> "clothes"
             ci("personnage|character|vivian|belle|makima").containsMatchIn(r) -> "character"
             ci("pose|scène|scene|position").containsMatchIn(r) -> "scene"
             ci("artist|artiste").containsMatchIn(r) -> "artist"
@@ -125,9 +124,7 @@ object PromptTools {
         if (intent.kind == "clothes") {
             tags = tags.filter { !isClothing(it) }.toMutableList()
             seen = tags.map { it.lowercase() }.toMutableSet()
-            val pick = found.firstOrNull { !isGarbageTag(it) && isClothing(it) }
-                ?: found.firstOrNull { !isGarbageTag(it) }
-                ?: if (ci("lingerie").containsMatchIn(original)) "nude" else "lingerie"
+            val pick = found.firstOrNull { !isGarbageTag(it) && isClothing(it) } ?: return null
             add(pick)
             return tags.joinToString(", ")
         }

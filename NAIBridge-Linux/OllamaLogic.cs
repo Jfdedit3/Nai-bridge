@@ -70,11 +70,14 @@ internal static class OllamaLogic
         "The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. " +
         "Return ONLY the complete new prompt as a single comma-separated line of tags. " +
         "Do not explain. Do not use markdown, code fences, or quotes. Do not write NONE, REMOVE, or ADD. " +
-        "Keep character, series and weighted tags unless the user asks to remove them.\n\n" +
+        "Keep character, series and weighted tags unless the user asks to remove them. " +
+        "If the REQUEST changes the outfit or clothes (change de tenue, mets-lui, habille-la, wear, outfit), it is a REPLACEMENT: " +
+        "delete EVERY clothing tag of the ORIGINAL (outfits, uniforms, dresses, tops, legwear, footwear, headwear, gloves, weighted ones too) and write only the new outfit.\n\n" +
         "Examples:\n" +
         "REQUEST: Remplis le prompt avec: 1girl, starry sky, night\nORIGINAL:\nOUTPUT: 1girl, starry sky, night\n\n" +
         "REQUEST: Add a starry sky\nORIGINAL: 1girl, looking at viewer\nOUTPUT: 1girl, looking at viewer, starry sky, night sky\n\n" +
-        "REQUEST: Remove the hat\nORIGINAL: 1girl, hat, red dress\nOUTPUT: 1girl, red dress";
+        "REQUEST: Remove the hat\nORIGINAL: 1girl, hat, red dress\nOUTPUT: 1girl, red dress\n\n" +
+        "REQUEST: mets-lui une robe rouge\nORIGINAL: 1girl, nurse outfit, white thighhighs, smile\nOUTPUT: 1girl, smile, red dress";
 
     internal static bool IsRepetitive(string value)
         {
@@ -179,7 +182,7 @@ internal static class OllamaLogic
             target=Regex.Replace(target,@"(?i)^(des|les|de|du|d'|d’)?\s*tags?\s+","").Trim();
             if(target.Length==0) target=r;
             string kind="add";
-            if(Regex.IsMatch(r,@"(?i)vêtement|vetement|habit|tenue|outfit|clothing|bikini|nude|clothed")) kind="clothes";
+            if(ClothingLogic.IsChange(r)||Regex.IsMatch(r,@"(?i)vêtement|vetement|habit|tenue|outfit|clothing|bikini|nude|clothed")) kind="clothes";
             else if(Regex.IsMatch(r,@"(?i)personnage|character|vivian|belle|makima")) kind="character";
             else if(Regex.IsMatch(r,@"(?i)pose|scène|scene|position")) kind="scene";
             else if(Regex.IsMatch(r,@"(?i)artist|artiste")) kind="artist";
@@ -202,9 +205,8 @@ internal static class OllamaLogic
             if(intent.Kind=="clothes"){
                 tags=tags.Where(t=>!IsClothing(t)).ToList();
                 seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
-                string pick=found.FirstOrDefault(t=>!IsGarbageTag(t)&&!IsClothing(t)==false)
-                    ??found.FirstOrDefault(t=>!IsGarbageTag(t))
-                    ??(Regex.IsMatch(original,@"(?i)lingerie")?"nude":"lingerie");
+                string? pick=found.FirstOrDefault(t=>!IsGarbageTag(t)&&IsClothing(t));
+                if(pick==null) return null;
                 if(seen.Add(pick)) tags.Add(pick);
                 return string.Join(", ", tags);
             }
@@ -249,6 +251,8 @@ internal static class OllamaLogic
         }
     internal static string? ChangeClothes(string original, string request)
         {
+            var replaced=ClothingLogic.Change(original, request);
+            if(replaced!=null) return replaced;
             if(!Regex.IsMatch(request,@"(?i)vêtement|vetement|habit|clothing|tenue|outfit|bikini|maillot")) return null;
             bool change=Regex.IsMatch(request,@"(?i)chang|remplac|modifi|autre|différent|different");
             if(!change) return null;
@@ -266,7 +270,7 @@ internal static class OllamaLogic
         }
     internal static bool IsClothing(string tag)
         {
-            return Regex.IsMatch(tag,@"(?i)\b(bikini|swimsuit|maillot|dress|shirt|skirt|bra|panties|lingerie|clothes|uniform|outfit|apron|leotard|stockings|thighhighs|garter|nude|naked)\b");
+            return ClothingLogic.IsClothing(tag);
         }
     internal static string? StripFrench(string original, string request)
         {

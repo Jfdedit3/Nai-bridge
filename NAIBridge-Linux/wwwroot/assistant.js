@@ -300,7 +300,8 @@
     finally { busy = false; updateControls(); }
   }
   function wantsEdit(user, force) {
-    return force || /(?:modifi\w*|corrig\w*|amélior\w*|amelior\w*|ajout\w*|retir\w*|supprim\w*|remplac\w*|chang\w*|optimis\w*|réécri\w*|reecri\w*|enlev\w*|vire\w*|rewrite|edit|improve|change|remove|delete|ne met pas|pas de tag|français|francais)\b/i.test(user);
+    return force || /(?:modifi\w*|corrig\w*|amélior\w*|amelior\w*|ajout\w*|retir\w*|supprim\w*|remplac\w*|chang\w*|optimis\w*|réécri\w*|reecri\w*|enlev\w*|vire\w*|rewrite|edit|improve|change|remove|delete|ne met pas|pas de tag|français|francais)\b/i.test(user)
+      || /(?:\bmets?[- ]|\bmettre\b|habill|déguis|deguis|\bporte|\bwear|put (?:her|him|them) in|dress (?:her|him|them)|déshabill|deshabill|\bnue\b|\bnude\b)/i.test(user);
   }
   async function sendUser(forceEdit) {
     const box = document.getElementById("nai-bridge-input");
