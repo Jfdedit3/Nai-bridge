@@ -291,7 +291,7 @@ internal static class OllamaAssistant
             }
             var intent=ExtractIntent(user);
             var found=intent.Kind=="artist"
-                ? await SearchDanbooruArtists(token)
+                ? await SearchDanbooruArtists(target.Text, token)
                 : await SearchDanbooru(intent.Target, token);
             string deterministic=ApplyIntent(target.Text, intent, found)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
@@ -387,22 +387,27 @@ internal static class OllamaAssistant
 
 
 
-        static async Task<List<string>> SearchDanbooruArtists(CancellationToken token)
+        static async Task<List<string>> SearchDanbooruArtists(string prompt, CancellationToken token)
         {
             var list=new List<string>();
-            string url="https://danbooru.donmai.us/tags.json?search[category]=1&search[order]=count&limit=12";
+            string subject=SplitTags(prompt).FirstOrDefault(t=>t.Contains('_')||t.Contains('('))??SplitTags(prompt).FirstOrDefault()??"";
+            subject=subject.Replace(' ','_').Replace("("," ").Replace(")","").Trim();
+            if(subject.Length==0) return list;
+            string url="https://danbooru.donmai.us/posts.json?limit=40&tags="+Uri.EscapeDataString(subject);
             using var client=new HttpClient{Timeout=TimeSpan.FromSeconds(12)};
             client.DefaultRequestHeaders.UserAgent.ParseAdd("NAIBridge/1.1 (prompt tags)");
             using var r=await client.GetAsync(url, token);
             if(!r.IsSuccessStatusCode) return list;
             using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(token));
-            foreach(var el in d.RootElement.EnumerateArray()){
-                if(!el.TryGetProperty("name",out var n)) continue;
-                string tag=(n.GetString()??"").Replace('_',' ').Trim();
-                if(tag.Length>1&&!IsGarbageTag(tag)) list.Add(tag);
-                if(list.Count>=5) break;
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var post in d.RootElement.EnumerateArray()){
+                if(!post.TryGetProperty("tag_string_artist",out var a)) continue;
+                foreach(var name in (a.GetString()??"").Split(' ',StringSplitOptions.RemoveEmptyEntries)){
+                    string tag=name.Replace('_',' ').Trim();
+                    if(tag.Length>1&&seen.Add(tag)) list.Add(tag);
+                }
             }
-            return list;
+            return list.OrderBy(_=>Random.Shared.Next()).Take(5).ToList();
         }
         static async Task<List<string>> SearchDanbooru(string query, CancellationToken token)
         {
