@@ -17,7 +17,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rid: [linux-x64, linux-arm64]
+        include:
+          - rid: linux-x64
+            deb_arch: amd64
+          - rid: linux-arm64
+            deb_arch: arm64
     defaults:
       run:
         working-directory: NAIBridge-Linux
@@ -27,7 +31,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Install WebKitGTK build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev python3-pil
       - name: Publish Linux ${{ matrix.rid }}
         run: |
           dotnet publish NAIBridge.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -o "$RUNNER_TEMP/${{ matrix.rid }}" /p:InformationalVersion=${{ github.sha }}
@@ -36,3 +40,60 @@ jobs:
         with:
           name: NAI-Bridge-${{ matrix.rid }}
           path: ${{ runner.temp }}/${{ matrix.rid }}
+      - name: Build .deb package
+        working-directory: ${{ github.workspace }}
+        run: |
+          bash NAIBridge-Linux/pack-deb.sh \
+            --publish "$RUNNER_TEMP/${{ matrix.rid }}" \
+            --arch ${{ matrix.deb_arch }} \
+            --version "1.0.${{ github.run_number }}" \
+            --icon NAIBridge-Windows-DotNet/icon.ico \
+            --output "$RUNNER_TEMP/debs"
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: nai-bridge-${{ matrix.deb_arch }}-deb
+          path: ${{ runner.temp }}/debs/nai-bridge_1.0.${{ github.run_number }}_${{ matrix.deb_arch }}.deb
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download .deb artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: nai-bridge-*-deb
+          merge-multiple: true
+          path: debs
+      - name: Publish Linux .deb release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="linux-build-${{ github.run_number }}"
+          ls -la debs
+          notes="$(printf '%s\n' \
+            'Paquets Debian/Ubuntu de NAI Bridge (amd64 et arm64).' \
+            '' \
+            'Installation sur Ubuntu arm64 (Droi) :' \
+            '' \
+            '```bash' \
+            'sudo apt-get install -y ./nai-bridge_1.0.${{ github.run_number }}_arm64.deb' \
+            'nai-bridge' \
+            '```' \
+            '' \
+            'Sur un PC x64 :' \
+            '' \
+            '```bash' \
+            'sudo apt-get install -y ./nai-bridge_1.0.${{ github.run_number }}_amd64.deb' \
+            'nai-bridge' \
+            '```')"
+          gh release delete "$tag" --repo "${{ github.repository }}" --yes 2>/dev/null || true
+          gh release create "$tag" \
+            --repo "${{ github.repository }}" \
+            --title "Linux ${{ github.run_number }} (nai-bridge 1.0.${{ github.run_number }})" \
+            --notes "$notes" \
+            --latest=false \
+            debs/*.deb
