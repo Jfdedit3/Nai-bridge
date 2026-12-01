@@ -281,7 +281,8 @@ internal static class OllamaAssistant
             string request="REQUEST:\n"+user+"\n\nORIGINAL FIELD:\n"+target.Text;
             var raw=await LocalGenerate(model.Name,system,request,model.Context,token);
             token.ThrowIfCancellationRequested();
-            string answer=ApplyDelta(target.Text, raw, user);
+            string deterministic=DeterministicEdit(target.Text, user);
+            string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
                 string preview=string.IsNullOrWhiteSpace(raw)? "(vide)" : (raw.Length>500?raw[..500]+"…":raw);
@@ -372,6 +373,30 @@ internal static class OllamaAssistant
         static string ReadReason(JsonElement root)
             =>root.TryGetProperty("done_reason",out var reason)&&reason.ValueKind==JsonValueKind.String?reason.GetString()??"inconnu":"inconnu";
 
+
+        static string? DeterministicEdit(string original, string request)
+        {
+            if(string.IsNullOrWhiteSpace(original)||string.IsNullOrWhiteSpace(request)) return null;
+            bool pose=Regex.IsMatch(request,@"(?i)pose|posture|position");
+            bool improve=Regex.IsMatch(request,@"(?i)amélior|amelior|meilleur|better|improve|optimis");
+            if(!(pose&&improve)) return null;
+            var tags=SplitTags(original).ToList();
+            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            string[] add={
+                "looking back",
+                "looking back at viewer",
+                "from behind",
+                "arched back",
+                "bent over",
+                "hands on own ass",
+                "ass focus",
+                "dynamic pose"
+            };
+            foreach(var t in add) if(seen.Add(t)) tags.Add(t);
+            // drop invented junk if it was already there
+            tags=tags.Where(t=>!IsGarbageTag(t)).ToList();
+            return string.Join(", ", tags);
+        }
         static string ApplyDelta(string original, string? raw, string request)
         {
             string cleaned=CleanModelAnswer(raw, request);
@@ -414,7 +439,7 @@ internal static class OllamaAssistant
             if(Regex.IsMatch(tag,@"(?i)^(je veux|améliore|ameliore|change|ajoute|modifie|supprime)\b")) return true;
             var parts=tag.Split(new[]{' ','_'},StringSplitOptions.RemoveEmptyEntries);
             if(parts.Length>=2&&parts[0].Equals(parts[^1],StringComparison.OrdinalIgnoreCase)) return true;
-            if(Regex.IsMatch(tag,@"(?i)(seduction|allure|sensual_sensual|passionate_passion)")) return true;
+            if(Regex.IsMatch(tag,@"(?i)(seduction|allure|sensual_sensual|passionate_passion|beautiful_person|stunning_woman|exotic_skin|sensual_look|voluptuous_figure|seductive_pose|elegant_dress|confident_attitude|flirtatious_expression|captivating_eyes|passionate_kiss|intimate_touch|romantic_connection)")) return true;
             return false;
         }
         static bool LooksLikeArtist(string tag){
