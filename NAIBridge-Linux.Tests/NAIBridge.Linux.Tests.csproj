@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Test console for NAIBridge-Linux logic. Lives outside NAIBridge-Linux/ so the app's *.cs glob does not pick it up. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>NAIBridge.Linux.Tests</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../NAIBridge-Linux/ClothingLogic.cs" Link="ClothingLogic.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,518 @@
+{
+ "cases": [
+  {
+   "name": "no change: Que penses-tu de sa tenue ?",
+   "request": "Que penses-tu de sa tenue ?",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: porte-t-elle un chapeau ?",
+   "request": "porte-t-elle un chapeau ?",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: Décris son outfit",
+   "request": "Décris son outfit",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: elle porte quoi ?",
+   "request": "elle porte quoi ?",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: Pourquoi elle a un chapeau ?",
+   "request": "Pourquoi elle a un chapeau ?",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: Explique le prompt",
+   "request": "Explique le prompt",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: what is she wearing?",
+   "request": "what is she wearing?",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: garde sa tenue mais change les cheveux en rouge",
+   "request": "garde sa tenue mais change les cheveux en rouge",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "unchanged": true
+  },
+  {
+   "name": "no change: change la scène, nurse dans un hôpital",
+   "request": "change la scène, nurse dans un hôpital",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "unchanged": true
+  },
+  {
+   "name": "no change: elle est nu-pieds sur la plage",
+   "request": "elle est nu-pieds sur la plage",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "wantsEdit": false,
+   "unchanged": true
+  },
+  {
+   "name": "no change: mets-la dans une forêt",
+   "request": "mets-la dans une forêt",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "unchanged": true
+  },
+  {
+   "name": "no change: mets un ciel étoilé",
+   "request": "mets un ciel étoilé",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "unchanged": true
+  },
+  {
+   "name": "no change: change le décor en plage",
+   "request": "change le décor en plage",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "NONE",
+   "unchanged": true
+  },
+  {
+   "name": "mets-lui une robe rouge",
+   "request": "mets-lui une robe rouge",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "red dress",
+    "long hair",
+    "smile",
+    "hospital",
+    "1girl",
+    "solo"
+   ],
+   "absent": [
+    "nurse outfit",
+    "nurse cap",
+    "white thighhighs",
+    "bikini",
+    "lingerie"
+   ]
+  },
+  {
+   "name": "tu peux lui mettre une robe rouge ?",
+   "request": "tu peux lui mettre une robe rouge ?",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "red dress",
+    "smile"
+   ],
+   "absent": [
+    "nurse outfit"
+   ]
+  },
+  {
+   "name": "change le chapeau en casquette",
+   "request": "change le chapeau en casquette",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "ITEM",
+   "contains": [
+    "baseball cap",
+    "nurse outfit",
+    "white thighhighs",
+    "smile"
+   ],
+   "absent": [
+    "nurse cap"
+   ]
+  },
+  {
+   "name": "change la couleur de sa robe en bleu",
+   "request": "change la couleur de sa robe en bleu",
+   "original": "girl, red hair, red dress, red lips, dress lift, heels together, wind",
+   "mode": "RECOLOR",
+   "contains": [
+    "blue dress",
+    "red hair",
+    "red lips",
+    "dress lift",
+    "heels together",
+    "wind"
+   ],
+   "absent": [
+    "red dress"
+   ]
+  },
+  {
+   "name": "change sa robe en bleu",
+   "request": "change sa robe en bleu",
+   "original": "girl, red hair, red dress, red lips, dress lift, heels together, wind",
+   "mode": "RECOLOR",
+   "contains": [
+    "blue dress",
+    "red hair",
+    "dress lift"
+   ],
+   "absent": [
+    "red dress"
+   ]
+  },
+  {
+   "name": "change de vêtement + model ADD",
+   "request": "change de vêtement",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "maid",
+    "frilled apron",
+    "smile"
+   ],
+   "absent": [
+    "nurse outfit",
+    "nurse cap",
+    "white thighhighs"
+   ],
+   "modelAdds": [
+    "maid",
+    "frilled apron"
+   ]
+  },
+  {
+   "name": "change de vêtement, nothing named",
+   "request": "change de vêtement",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "wantsEdit": true,
+   "noDeterministic": true
+  },
+  {
+   "name": "change son outfit (no 'son outfit' tag)",
+   "request": "change son outfit",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "requested": [],
+   "noDeterministic": true
+  },
+  {
+   "name": "mets-lui une jupe courte et un haut blanc",
+   "request": "mets-lui une jupe courte et un haut blanc",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "miniskirt",
+    "white top",
+    "long hair"
+   ],
+   "absent": [
+    "nurse outfit",
+    "nurse cap"
+   ]
+  },
+  {
+   "name": "enlève la jupe et mets-lui un short",
+   "request": "enlève la jupe et mets-lui un short",
+   "original": "1girl, pleated skirt, white shirt, smile",
+   "mode": "OUTFIT",
+   "contains": [
+    "shorts",
+    "smile"
+   ],
+   "absent": [
+    "pleated skirt",
+    "skirt"
+   ]
+  },
+  {
+   "name": "mets-lui des bas noirs",
+   "request": "mets-lui des bas noirs",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "ITEM",
+   "contains": [
+    "black thighhighs",
+    "nurse outfit",
+    "nurse cap"
+   ],
+   "absent": [
+    "white thighhighs"
+   ]
+  },
+  {
+   "name": "donne-lui un uniforme scolaire",
+   "request": "donne-lui un uniforme scolaire",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "school uniform",
+    "smile"
+   ],
+   "absent": [
+    "nurse outfit",
+    "nurse cap"
+   ]
+  },
+  {
+   "name": "habille-la en maid",
+   "request": "habille-la en maid",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "maid",
+    "smile"
+   ],
+   "absent": [
+    "nurse outfit"
+   ]
+  },
+  {
+   "name": "make her wear a red dress",
+   "request": "make her wear a red dress",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "red dress",
+    "smile"
+   ],
+   "absent": [
+    "nurse outfit",
+    "dress"
+   ]
+  },
+  {
+   "name": "change her outfit to a bikini",
+   "request": "change her outfit to a bikini",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "bikini",
+    "smile"
+   ],
+   "absent": [
+    "nurse outfit",
+    "outfit"
+   ]
+  },
+  {
+   "name": "déshabille-la",
+   "request": "déshabille-la",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "nude",
+    "long hair"
+   ],
+   "absent": [
+    "nurse outfit",
+    "white thighhighs"
+   ]
+  },
+  {
+   "name": "mets-la nue",
+   "request": "mets-la nue",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "mode": "OUTFIT",
+   "contains": [
+    "nude"
+   ],
+   "absent": [
+    "nurse outfit"
+   ]
+  },
+  {
+   "name": "actions and negatives survive",
+   "request": "mets-lui une robe rouge",
+   "original": "1girl, {{shirt lift}}, skirt lift, school uniform, pleated skirt, -1::shoes::, bikini pull, hat removed, scarf over mouth, heels together, cape (geography), classroom",
+   "mode": "OUTFIT",
+   "contains": [
+    "red dress",
+    "{{shirt lift}}",
+    "skirt lift",
+    "-1::shoes::",
+    "bikini pull",
+    "hat removed",
+    "scarf over mouth",
+    "heels together",
+    "cape (geography)",
+    "classroom"
+   ],
+   "absent": [
+    "school uniform",
+    "pleated skirt"
+   ]
+  },
+  {
+   "name": "mixed weighted groups",
+   "request": "change sa tenue en bikini",
+   "original": "1girl, 1.1::smile, nurse outfit::, [nurse cap, white gloves], {{blue skirt}}, long hair",
+   "mode": "OUTFIT",
+   "contains": [
+    "bikini",
+    "smile",
+    "long hair"
+   ],
+   "absent": [
+    "nurse outfit",
+    "white gloves",
+    "blue skirt",
+    "nurse cap"
+   ]
+  },
+  {
+   "name": "mets-leur des bikinis",
+   "request": "mets-leur des bikinis",
+   "original": "2girls, school uniform, beach",
+   "mode": "OUTFIT",
+   "contains": [
+    "bikini",
+    "beach",
+    "2girls"
+   ],
+   "absent": [
+    "school uniform",
+    "bikinis"
+   ]
+  },
+  {
+   "name": "enforce: outfit replacement drops old clothes",
+   "request": "change de vêtement, mets-lui une robe rouge",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "proposal": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital, red dress, red high heels",
+   "enforceContains": [
+    "red dress",
+    "red high heels",
+    "smile",
+    "hospital"
+   ],
+   "enforceAbsent": [
+    "nurse outfit",
+    "white thighhighs",
+    "nurse cap"
+   ]
+  },
+  {
+   "name": "enforce: never removes the requested garment",
+   "request": "mets-lui une robe rouge",
+   "original": "1girl, black dress, smile",
+   "proposal": "1girl, smile, red dress",
+   "enforceContains": [
+    "red dress",
+    "smile"
+   ],
+   "enforceAbsent": [
+    "black dress"
+   ]
+  },
+  {
+   "name": "enforce: non clothing request untouched",
+   "request": "ajoute un ciel étoilé",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "proposal": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital, starry sky",
+   "enforceUnchanged": true
+  },
+  {
+   "name": "enforce: question untouched",
+   "request": "Que penses-tu de sa tenue ?",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "proposal": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital, bikini",
+   "enforceUnchanged": true
+  },
+  {
+   "name": "enforce: generic change without new clothes untouched",
+   "request": "change de vêtement",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "proposal": "1girl, solo, nurse outfit, smile",
+   "enforceUnchanged": true
+  },
+  {
+   "name": "enforce: single item swap",
+   "request": "change le chapeau en casquette",
+   "original": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital",
+   "proposal": "1girl, solo, nurse outfit, nurse cap, white thighhighs, long hair, smile, hospital, baseball cap",
+   "enforceContains": [
+    "baseball cap",
+    "nurse outfit",
+    "white thighhighs"
+   ],
+   "enforceAbsent": [
+    "nurse cap"
+   ]
+  },
+  {
+   "name": "enforce: recolor",
+   "request": "change la couleur de sa robe en bleu",
+   "original": "girl, red hair, red dress, red lips, dress lift, heels together, wind",
+   "proposal": "girl, red hair, red dress, red lips, dress lift, heels together, wind, blue dress",
+   "enforceContains": [
+    "blue dress",
+    "red hair",
+    "dress lift"
+   ],
+   "enforceAbsent": [
+    "red dress"
+   ]
+  }
+ ],
+ "clothing": [
+  "nurse outfit",
+  "nurse cap",
+  "white thighhighs",
+  "red dress",
+  "school uniform",
+  "bikini",
+  "high heels",
+  "baseball cap",
+  "black pantyhose",
+  "pleated skirt",
+  "frilled apron",
+  "maid",
+  "nude",
+  "miniskirt",
+  "white top",
+  "labcoat",
+  "fishnets",
+  "crop top",
+  "sneakers",
+  "kimono"
+ ],
+ "notClothing": [
+  "1girl",
+  "long hair",
+  "smile",
+  "girl on top",
+  "on top",
+  "shirt lift",
+  "dress lift",
+  "skirt lift",
+  "heels together",
+  "cape (geography)",
+  "artist:wlop",
+  "hat removed",
+  "bikini pull",
+  "scarf over mouth",
+  "holding hat",
+  "hospital",
+  "red hair",
+  "barefoot"
+ ]
+}

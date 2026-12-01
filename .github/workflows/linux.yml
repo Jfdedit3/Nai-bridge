@@ -7,6 +7,8 @@ on:
     paths:
       - 'NAIBridge-Linux/**'
       - '.github/workflows/linux.yml'
+      - 'NAIBridge-Linux.Tests/**'
+      - 'tests/**'
 
 permissions:
   contents: write
@@ -30,6 +32,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Logic tests (shared clothing cases + assistant routing)
+        working-directory: ${{ github.workspace }}
+        run: |
+          dotnet run --project NAIBridge-Linux.Tests -c Release
+          node tests/assistant-routing.test.js
       - name: Install WebKitGTK build dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev python3-pil
       - name: Publish Linux ${{ matrix.rid }}
