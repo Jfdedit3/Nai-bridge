@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext is only needed for an Ollama server on the local network (http://192.168.x.x:11434).
+     The app itself only opens HTTPS URLs for every other service. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

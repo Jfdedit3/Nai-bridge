@@ -1,0 +1,16 @@
+<resources>
+    <style name="NaiBridge" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#ff713e</item>
+        <item name="android:colorPrimary">#201e24</item>
+        <item name="android:colorPrimaryDark">#17151a</item>
+        <item name="android:windowBackground">#17151a</item>
+        <item name="android:colorBackground">#17151a</item>
+        <item name="android:statusBarColor">#17151a</item>
+        <item name="android:navigationBarColor">#17151a</item>
+        <item name="android:textColorPrimary">#fafafa</item>
+        <item name="android:textColorSecondary">#a09ea6</item>
+    </style>
+    <style name="NaiBridge.Dialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#ff713e</item>
+    </style>
+</resources>
