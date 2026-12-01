@@ -80,6 +80,7 @@ android {
                     "-DGGML_BACKEND_DL=ON",
                     "-DGGML_CPU_ALL_VARIANTS=ON",
                     "-DGGML_LLAMAFILE=OFF",
+                    "-DANDROID_STL=c++_shared",
                 )
                 if (llamaSourceDir.isNotBlank()) arguments += "-DNAI_LLAMA_SOURCE_DIR=$llamaSourceDir"
             }

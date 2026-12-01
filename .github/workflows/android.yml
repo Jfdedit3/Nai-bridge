@@ -84,7 +84,8 @@ jobs:
           "$BT/apksigner" verify --print-certs "$APK"
           LIST=$(unzip -l "$APK")
           for f in lib/arm64-v8a/libnai_llama.so lib/arm64-v8a/libllama.so lib/arm64-v8a/libggml-base.so \
-                   lib/arm64-v8a/libggml-cpu-android_armv8.0_1.so assets/ui/index.html assets/ui/app.js \
+                   lib/arm64-v8a/libggml-cpu-android_armv8.0_1.so lib/arm64-v8a/libc++_shared.so \
+                   lib/arm64-v8a/libomp.so assets/ui/index.html assets/ui/app.js \
                    assets/direct-import.js assets/android/shim.js; do
             echo "$LIST" | grep -q " $f$" || { echo "Missing $f in APK"; exit 1; }
           done

@@ -37,3 +37,32 @@ add_library(nai_llama SHARED nai_llama.cpp)
 target_include_directories(nai_llama PRIVATE
     ${LLAMA_SRC} ${LLAMA_SRC}/common ${LLAMA_SRC}/include ${LLAMA_SRC}/ggml/include ${LLAMA_SRC}/ggml/src)
 target_link_libraries(nai_llama llama llama-common android log)
+
+# AGP does not always package libc++_shared.so when most .so files come from a
+# FetchContent tree. llama.cpp and this JNI wrapper need it (std::__ndk1 symbols).
+# Without it, System.loadLibrary("nai_llama") throws UnsatisfiedLinkError the first
+# time the user tries to use a downloaded model.
+if(ANDROID)
+    set(_nai_ndk "${ANDROID_NDK}")
+    if(NOT _nai_ndk AND DEFINED CMAKE_ANDROID_NDK)
+        set(_nai_ndk "${CMAKE_ANDROID_NDK}")
+    endif()
+    set(_nai_libcxx "")
+    if(_nai_ndk)
+        file(GLOB _nai_libcxx_glob
+            "${_nai_ndk}/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so")
+        if(_nai_libcxx_glob)
+            list(GET _nai_libcxx_glob 0 _nai_libcxx)
+        endif()
+    endif()
+    if(NOT _nai_libcxx OR NOT EXISTS "${_nai_libcxx}")
+        message(FATAL_ERROR
+            "libc++_shared.so introuvable dans le NDK (${_nai_ndk}). "
+            "Sans ce fichier l'APK plante au premier chargement d'un modèle.")
+    endif()
+    add_custom_command(TARGET nai_llama POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_nai_libcxx}" "$<TARGET_FILE_DIR:nai_llama>/libc++_shared.so"
+        COMMENT "Packaging libc++_shared.so next to nai_llama")
+    message(STATUS "libc++_shared.so will be packed from ${_nai_libcxx}")
+endif()
