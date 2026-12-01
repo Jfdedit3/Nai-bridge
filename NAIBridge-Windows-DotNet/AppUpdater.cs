@@ -120,27 +120,48 @@ internal static class AppUpdater
         status.Text = "Prêt. L'application va se fermer et les fichiers seront remplacés.";
         progress.Refresh();
 
-        string target = AppContext.BaseDirectory.TrimEnd('\\', '/');
-        string script = Path.Combine(Path.GetTempPath(), "nai-bridge-apply.ps1");
-        string exe = Path.Combine(target, "NAI-Bridge.exe");
-        File.WriteAllText(script, $@"
+        string? processPath=Environment.ProcessPath;
+        string target=string.IsNullOrWhiteSpace(processPath)
+            ? AppContext.BaseDirectory.TrimEnd('\\','/')
+            : Path.GetDirectoryName(processPath)!.TrimEnd('\\','/');
+        string script=Path.Combine(Path.GetTempPath(),"nai-bridge-apply.ps1");
+        string exe=Path.Combine(target,"NAI-Bridge.exe");
+        status.Text="Installation détectée :\n"+target+"\nRemplacement des fichiers…";
+        progress.Refresh();
+        File.WriteAllText(script,$@"
 $ErrorActionPreference = 'Stop'
-$src = '{extract.Replace("'", "''")}'
-$dst = '{target.Replace("'", "''")}'
+Add-Type -AssemblyName System.Windows.Forms
+$src = '{extract.Replace("'","''")}'
+$dst = '{target.Replace("'","''")}'
 $log = Join-Path $env:LOCALAPPDATA 'NAIBridgeWindows\update.log'
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'Installation NAI Bridge'
+$form.Width = 520; $form.Height = 160
+$form.StartPosition = 'CenterScreen'
+$label = New-Object System.Windows.Forms.Label
+$label.Left = 16; $label.Top = 16; $label.Width = 470; $label.Height = 70
+$label.Text = "Ancien dossier :`n$dst`nRemplacement des fichiers…"
+$form.Controls.Add($label)
+$form.Show()
+$form.Refresh()
 $pidWait = {Environment.ProcessId}
 while (Get-Process -Id $pidWait -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 400 }}
 Start-Sleep -Seconds 1
+if (-not (Test-Path $dst)) {{ New-Item -ItemType Directory -Path $dst | Out-Null }}
 Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force
+$label.Text = "Fichiers remplacés dans :`n$dst`nRelance…"
+$form.Refresh()
 Add-Content -LiteralPath $log -Value ((Get-Date).ToString('s') + ' fichiers remplaces dans ' + $dst)
-Start-Process -FilePath '{exe.Replace("'", "''")}'
+Start-Sleep -Seconds 1
+Start-Process -FilePath '{exe.Replace("'","''")}'
+$form.Close()
 ");
         Process.Start(new ProcessStartInfo
         {
-            FileName = "powershell.exe",
-            Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"",
-            UseShellExecute = false,
-            CreateNoWindow = true
+            FileName="powershell.exe",
+            Arguments="-NoProfile -ExecutionPolicy Bypass -File \""+script+"\"",
+            UseShellExecute=false,
+            CreateNoWindow=false
         });
         Application.Exit();
     }
