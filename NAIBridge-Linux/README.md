@@ -13,3 +13,5 @@ OLLAMA_HOST=0.0.0.0 ollama serve
 Puis, dans Réglages, indiquez par exemple `http://192.168.1.10:11434`.
 
 Le bouton **NovelAI** ouvre l’éditeur dans la même fenêtre (plus fiable sous Wayland/Droi). Une barre native en haut de la fenêtre propose **← Galerie** et **✦ Assistant Ollama** ; les mêmes boutons sont aussi injectés dans la page. **← Galerie** ramène à la liste.
+
+Le bouton **Importer une image** de la galerie ouvre un sélecteur de fichier et envoie l’image dans l’éditeur NovelAI. La liste de l’assistant affiche d’abord les modèles déjà installés dans Ollama, puis ceux du catalogue à télécharger.

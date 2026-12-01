@@ -80,7 +80,10 @@
     const href = location.href;
     if (!/^https:\/\/([^.]+\.)?novelai\.net\/image(\/|$)/.test(href)) throw new Error("Ouvrez l'éditeur d'images NovelAI.");
     const editors = [...document.querySelectorAll('textarea,[contenteditable="true"],[contenteditable="plaintext-only"]')]
-      .filter(e => visible(e) && !e.disabled && !e.readOnly && !e.closest('[role="dialog"],[aria-modal="true"]') && !e.parentElement?.closest('[contenteditable="true"],[contenteditable="plaintext-only"]'));
+      .filter(e => visible(e) && !e.disabled && !e.readOnly
+        && !e.closest('#nai-bridge-root,#nai-bridge-panel,#nai-bridge-bar')
+        && !e.closest('[role="dialog"],[aria-modal="true"]')
+        && !e.parentElement?.closest('[contenteditable="true"],[contenteditable="plaintext-only"]'));
     if (!editors.length) throw new Error("Aucun champ visible. Connectez-vous et ouvrez l'éditeur.");
     const token = Math.random().toString(16).slice(2) + Date.now().toString(16);
     window.__naiAssistantSnapshot = { token, editors, read: readEditor, href };
@@ -94,23 +97,61 @@
     };
     return lastSnapshot;
   }
+  function selectAll(e) {
+    const r = document.createRange();
+    r.selectNodeContents(e);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  function writeEditor(e, text) {
+    e.focus();
+    if (e.tagName === "TEXTAREA" || e.tagName === "INPUT") {
+      const proto = e.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, "value");
+      if (desc && desc.set) desc.set.call(e, text);
+      else e.value = text;
+      e.dispatchEvent(new InputEvent("input", { bubbles: true, cancelable: true, inputType: "insertReplacementText", data: text }));
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+      e.dispatchEvent(new Event("change", { bubbles: true }));
+      return;
+    }
+    const tryInsert = () => {
+      try {
+        selectAll(e);
+        document.execCommand("selectAll", false, undefined);
+        document.execCommand("insertText", false, text);
+      } catch (_) {}
+    };
+    tryInsert();
+    if ((readEditor(e) || "").trim() === (text || "").trim()) return;
+    try {
+      selectAll(e);
+      document.execCommand("delete", false, undefined);
+      document.execCommand("insertText", false, text);
+    } catch (_) {}
+    if ((readEditor(e) || "").trim() === (text || "").trim()) return;
+    try {
+      selectAll(e);
+      const ev = new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertReplacementText", data: text });
+      e.dispatchEvent(ev);
+      if ((readEditor(e) || "").trim() !== (text || "").trim()) {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", text);
+        e.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }));
+      }
+    } catch (_) {}
+    e.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText", data: text }));
+  }
   function applyProposal(p) {
+
     const s = window.__naiAssistantSnapshot;
     if (!s || s.token !== p.token || s.href !== location.href) throw new Error("La page a changé. Rouvrez l'assistant.");
     const e = s.editors[p.index];
     const original = p.original;
     if (!e || !e.isConnected || !e.getClientRects().length || e.disabled || e.readOnly || (s.read(e) || "") !== original)
       throw new Error("Insertion non confirmée (champ ou page modifié).");
-    e.focus();
-    if (e.tagName === "TEXTAREA") {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(e, p.text);
-      e.dispatchEvent(new Event("input", { bubbles: true }));
-      e.dispatchEvent(new Event("change", { bubbles: true }));
-    } else {
-      const r = document.createRange(); r.selectNodeContents(e);
-      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(r);
-      if (!document.execCommand("insertText", false, p.text)) throw new Error("Insertion non confirmée (champ ou page modifié).");
-    }
+    writeEditor(e, p.text);
     if ((s.read(e) || "").trim() !== (p.text || "").trim()) throw new Error("Insertion non confirmée (champ ou page modifié). Le prompt a été copié : collez-le manuellement.");
   }
   async function addCharacterSlots(cast) {
@@ -347,9 +388,36 @@
     }
   }
 
+  function isNovelAiPage() {
+    return /^https:\/\/([^.]+\.)?novelai\.net(\/|$)/.test(location.href);
+  }
+  let panelOpen = true;
+  function setPanelOpen(open) {
+    const panel = document.getElementById("nai-bridge-panel");
+    const toggle = document.getElementById("nai-bridge-toggle");
+    if (!panel) return false;
+    panel.hidden = !open;
+    panelOpen = open;
+    document.documentElement.style.paddingRight = open ? "360px" : "";
+    if (toggle) toggle.style.right = open ? "372px" : "12px";
+    return true;
+  }
   function mount() {
+    if (!isNovelAiPage()) {
+      const stale = document.getElementById("nai-bridge-root");
+      if (stale) stale.remove();
+      document.documentElement.style.paddingRight = "";
+      return;
+    }
     hookReceive();
-    if (document.getElementById("nai-bridge-root")) return;
+    if (document.getElementById("nai-bridge-root")) {
+      const bar = document.getElementById("nai-bridge-progress");
+      if (bar) bar.value = 0;
+      setStatus("");
+      updateControls();
+      refresh();
+      return;
+    }
     if (!document.body) return;
     const style = el("style", { text: CSS });
     const back = el("button", { id: "nai-bridge-gallery", type: "button", text: "← Galerie" });
@@ -395,14 +463,9 @@
       el("div", { id: "nai-bridge-sources" })
     );
     const root = el("div", { id: "nai-bridge-root" }, style, back, toggle, panel);
-    const setOpen = open => {
-      panel.hidden = !open;
-      document.documentElement.style.paddingRight = open ? "360px" : "";
-      toggle.style.right = open ? "372px" : "12px";
-    };
-    toggle.addEventListener("click", () => setOpen(panel.hidden));
+    toggle.addEventListener("click", () => setPanelOpen(panel.hidden));
     document.body.append(root);
-    setOpen(true);
+    setPanelOpen(true);
     document.getElementById("nai-bridge-input").addEventListener("keydown", ev => {
       if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); sendUser(false); }
     });
@@ -411,16 +474,25 @@
   }
 
   window.__naiBridgeMountAssistant = mount;
-  const start = () => { try { hookReceive(); mount(); } catch (_) {} };
+  window.__naiBridgeToggleAssistant = function() {
+    if (!isNovelAiPage()) return false;
+    hookReceive();
+    mount();
+    const panel = document.getElementById("nai-bridge-panel");
+    if (!panel) return false;
+    setPanelOpen(panel.hidden);
+    return true;
+  };
+  const start = () => { try { if (!isNovelAiPage()) return; hookReceive(); mount(); } catch (_) {} };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();
   window.addEventListener("load", start);
-  const mo = new MutationObserver(() => { if (document.body && !document.getElementById("nai-bridge-root")) start(); });
+  const mo = new MutationObserver(() => { if (isNovelAiPage() && document.body && !document.getElementById("nai-bridge-root")) start(); });
   try { mo.observe(document.documentElement || document, { childList: true, subtree: true }); } catch (_) {}
   let tries = 0;
   const tick = setInterval(() => {
     tries += 1;
-    if (document.getElementById("nai-bridge-root") || tries > 40) clearInterval(tick);
+    if (!isNovelAiPage() || document.getElementById("nai-bridge-root") || tries > 40) clearInterval(tick);
     else start();
   }, 250);
 })();
