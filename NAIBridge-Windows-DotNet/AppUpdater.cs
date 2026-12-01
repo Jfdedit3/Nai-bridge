@@ -185,13 +185,19 @@ $form.Width = 520; $form.Height = 160
 $form.StartPosition = 'CenterScreen'
 $label = New-Object System.Windows.Forms.Label
 $label.Left = 16; $label.Top = 16; $label.Width = 470; $label.Height = 70
-$label.Text = ('Ancien dossier :' + [Environment]::NewLine + $dst + [Environment]::NewLine + 'Remplacement des fichiers...')
+$label.Text = ('Fermeture de l''application...' + [Environment]::NewLine + $dst)
 $form.Controls.Add($label)
 $form.Show()
 $form.Refresh()
 $pidWait = __PID__
-while (Get-Process -Id $pidWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 400 }
+$deadline = (Get-Date).AddSeconds(20)
+while (Get-Process -Id $pidWait -ErrorAction SilentlyContinue) {
+  if ((Get-Date) -gt $deadline) { Stop-Process -Id $pidWait -Force -ErrorAction SilentlyContinue; break }
+  Start-Sleep -Milliseconds 300
+}
 Start-Sleep -Seconds 1
+$label.Text = ('Application fermee. Remplacement des fichiers...' + [Environment]::NewLine + $dst)
+$form.Refresh()
 if (-not (Test-Path $dst)) { New-Item -ItemType Directory -Path $dst | Out-Null }
 Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force
 $label.Text = ('Fichiers remplaces dans :' + [Environment]::NewLine + $dst + [Environment]::NewLine + 'Relance...')
@@ -213,7 +219,7 @@ $form.Close()
             UseShellExecute=false,
             CreateNoWindow=false
         });
-        Application.Exit();
+        Environment.Exit(0);
     }
 
     static string Prompt(Form owner, string title, string text)
