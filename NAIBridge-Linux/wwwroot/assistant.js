@@ -8,7 +8,9 @@
   const CSS = `
   #nai-bridge-root{all:initial;position:fixed;top:0;right:0;height:100vh;z-index:2147483000;font-family:Segoe UI,sans-serif;color:#fafafa;box-sizing:border-box}
   #nai-bridge-root *{box-sizing:border-box;font-family:inherit}
-  #nai-bridge-toggle{position:fixed;top:10px;right:12px;z-index:2147483001;background:#201e24;color:#ff713e;border:1px solid #ff713e;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:700}
+  #nai-bridge-toggle,#nai-bridge-gallery{position:fixed;top:10px;z-index:2147483001;background:#201e24;color:#ff713e;border:1px solid #ff713e;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:700}
+  #nai-bridge-toggle{right:12px}
+  #nai-bridge-gallery{left:12px}
   #nai-bridge-panel{width:360px;height:100%;background:#17151a;border-left:1px solid #3d3944;display:flex;flex-direction:column;padding:10px;gap:8px}
   #nai-bridge-panel[hidden]{display:none}
   #nai-bridge-panel h1{font-size:14px;margin:0;color:#ff713e}
@@ -350,6 +352,8 @@
     if (document.getElementById("nai-bridge-root")) return;
     if (!document.body) return;
     const style = el("style", { text: CSS });
+    const back = el("button", { id: "nai-bridge-gallery", type: "button", text: "← Galerie" });
+    back.addEventListener("click", () => invoke("gallery").catch(() => {}));
     const toggle = el("button", { id: "nai-bridge-toggle", type: "button", text: "✦ Assistant Ollama" });
     const panel = el("div", { id: "nai-bridge-panel" },
       el("h1", { text: "Assistant Ollama" }),
@@ -390,7 +394,7 @@
       el("div", { id: "nai-bridge-status", text: "Assistant prêt." }),
       el("div", { id: "nai-bridge-sources" })
     );
-    const root = el("div", { id: "nai-bridge-root" }, style, toggle, panel);
+    const root = el("div", { id: "nai-bridge-root" }, style, back, toggle, panel);
     const setOpen = open => {
       panel.hidden = !open;
       document.documentElement.style.paddingRight = open ? "360px" : "";
