@@ -282,7 +282,13 @@ internal static class OllamaAssistant
             var raw=await LocalGenerate(model.Name,system,request,model.Context,token);
             token.ThrowIfCancellationRequested();
             status.Text="Recherche Danbooru…";
-            var danbooru=await SearchDanbooru(user, token);
+            var danbooru=new List<string>();
+            foreach(var q in QueriesFor(user)){
+                token.ThrowIfCancellationRequested();
+                foreach(var hit in await SearchDanbooru(q, token))
+                    if(!danbooru.Contains(hit, StringComparer.OrdinalIgnoreCase)) danbooru.Add(hit);
+                if(danbooru.Count>=12) break;
+            }
             string deterministic=DeterministicEdit(target.Text, user, danbooru)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
@@ -398,17 +404,29 @@ internal static class OllamaAssistant
         static string? DeterministicEdit(string original, string request, IReadOnlyList<string> danbooru)
         {
             if(string.IsNullOrWhiteSpace(original)||string.IsNullOrWhiteSpace(request)) return null;
-            bool pose=Regex.IsMatch(request,@"(?i)pose|posture|position");
-            bool improve=Regex.IsMatch(request,@"(?i)amélior|amelior|meilleur|better|improve|optimis");
-            if(!(pose&&improve)) return null;
+            if(danbooru.Count==0) return null;
+            bool removeOnly=Regex.IsMatch(request,@"(?i)supprim|retir|enlev|vire|remove|delete")
+                &&!Regex.IsMatch(request,@"(?i)ajout|amélior|amelior|change|modifi|pose|vêtement|vetement|expression|cheveux");
+            if(removeOnly) return null;
             var tags=SplitTags(original).ToList();
             var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
-            var add=danbooru.Where(t=>Regex.IsMatch(t,@"(?i)(pose|looking|behind|back|bent|ass|grab|hand|arched|dynamic)")).ToList();
-            if(add.Count==0) add=new List<string>{"looking back","from behind","arched back","bent over","hands on own ass","ass focus"};
-            foreach(var t in add) if(seen.Add(t)) tags.Add(t);
-            // drop invented junk if it was already there
+            foreach(var t in danbooru){
+                if(IsGarbageTag(t)) continue;
+                if(seen.Add(t)) tags.Add(t);
+            }
             tags=tags.Where(t=>!IsGarbageTag(t)).ToList();
-            return string.Join(", ", tags);
+            return tags.Count==0?null:string.Join(", ", tags);
+        }
+        static IEnumerable<string> QueriesFor(string request)
+        {
+            var q=new List<string>();
+            if(Regex.IsMatch(request,@"(?i)pose|posture|position")) q.AddRange(new[]{"looking back","from behind","arched back","bent over","hands on own ass"});
+            if(Regex.IsMatch(request,@"(?i)expression|visage|blush|gêné|gene|shy")) q.AddRange(new[]{"embarrassed","heavy blush","shy","ahegao"});
+            if(Regex.IsMatch(request,@"(?i)vêtement|vetement|bikini|maillot|habit|clothing")) q.AddRange(new[]{"micro bikini","side-tie bikini","swimsuit"});
+            if(Regex.IsMatch(request,@"(?i)cheveux|hair")) q.AddRange(new[]{"long hair","messy hair"});
+            if(Regex.IsMatch(request,@"(?i)peau|skin")) q.AddRange(new[]{"shiny skin","wet skin"});
+            if(q.Count==0) q.Add(request);
+            return q.Distinct(StringComparer.OrdinalIgnoreCase).Take(6);
         }
         static string ApplyDelta(string original, string? raw, string request)
         {
