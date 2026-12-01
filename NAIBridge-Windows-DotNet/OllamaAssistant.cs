@@ -414,7 +414,7 @@ internal static class OllamaAssistant
 
         static string? AddArtists(string original, string request)
         {
-            if(!Regex.IsMatch(request,@"(?i)tag.?artist|artiste|artist tag")) return null;
+            if(!Regex.IsMatch(request,@"(?i)tag\w*\s+artist|artiste|artist\s*tag|tags?\s+d['’]?\s*artist")) return null;
             var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
             var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
             foreach(var t in new[]{"blackwhiplash","maruzyrukun","eigaka"})
