@@ -115,13 +115,12 @@ Java_fr_naibridge_app_LlamaNative_nativeLoad(JNIEnv *env, jobject, jstring jpath
             return JNI_FALSE;
         }
         llama_model_params params = llama_model_default_params();
-        params.use_mmap = true;
-        params.use_mlock = false;
+        params.load_mode = LLAMA_LOAD_MODE_MMAP;
         LOGI("Loading model %s (mmap)", path.c_str());
         g_model = llama_model_load_from_file(path.c_str(), params);
         if (!g_model) {
             LOGE("mmap load failed, retrying without mmap");
-            params.use_mmap = false;
+            params.load_mode = LLAMA_LOAD_MODE_NONE;
             g_model = llama_model_load_from_file(path.c_str(), params);
         }
         if (!g_model) LOGE("Unable to load %s", path.c_str());
