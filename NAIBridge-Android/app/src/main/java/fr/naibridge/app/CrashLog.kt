@@ -70,6 +70,14 @@ object CrashLog {
         (fromFile + early.toString()).ifBlank { "Aucun journal pour le moment." }
     }
 
+    fun lastNativeCrashMessage(): String? {
+        val line = text().lineSequence().lastOrNull { "NATIVE_CRASH" in it } ?: return null
+        val named = Regex("SIG[A-Z]+").find(line)?.value
+        val numbered = Regex("signal=(\d+)").find(line)?.groupValues?.getOrNull(1)
+        val label = named ?: numbered?.let { "signal $it" } ?: "signal natif"
+        return "Le moteur IA a planté ($label). Le journal a été enregistré : utilisez « Copier le journal » dans Réglages."
+    }
+
     fun copyToClipboard(context: Context): Boolean {
         val body = text()
         if (body == "Aucun journal pour le moment.") return false
