@@ -132,6 +132,8 @@ internal static class AppUpdater
                         part.Headers.UserAgent.ParseAdd("NAIBridge-Updater");
                         part.Headers.Range = new RangeHeaderValue(startByte, endByte);
                         using var partRes = await Http.SendAsync(part, HttpCompletionOption.ResponseHeadersRead);
+                        if (partRes.StatusCode != System.Net.HttpStatusCode.PartialContent)
+                            throw new InvalidOperationException("Le serveur ne supporte pas le téléchargement en 64 connexions.");
                         partRes.EnsureSuccessStatusCode();
                         await using var input = await partRes.Content.ReadAsStreamAsync();
                         var buffer = new byte[65536];
