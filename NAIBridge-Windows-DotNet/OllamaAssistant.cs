@@ -447,6 +447,8 @@ internal static class OllamaAssistant
             string r=request.Trim();
             var m=Regex.Match(r,@"(?i)(?:en|par|to|into|vers|mets?|mettre|ajoute)\s+(.+)$");
             string target=m.Success?m.Groups[1].Value.Trim().Trim('.','!'):r;
+            target=Regex.Replace(target,@"(?i)^(des|les|de|du|d'|d’)?\s*tags?\s+","").Trim();
+            if(target.Length==0) target=r;
             string kind="add";
             if(Regex.IsMatch(r,@"(?i)vêtement|vetement|habit|tenue|outfit|clothing|bikini|nude|clothed")) kind="clothes";
             else if(Regex.IsMatch(r,@"(?i)personnage|character|vivian|belle|makima")) kind="character";
