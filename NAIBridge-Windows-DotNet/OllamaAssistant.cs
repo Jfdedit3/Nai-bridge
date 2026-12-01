@@ -470,7 +470,7 @@ internal static class OllamaAssistant
         }
         static string? ApplyIntent(string original, Intent intent, IReadOnlyList<string> found)
         {
-            if(found.Count==0||string.IsNullOrWhiteSpace(intent.Target)) return null;
+            if(intent.Kind!="clothes"&&(found.Count==0||string.IsNullOrWhiteSpace(intent.Target))) return null;
             var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
             var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
             if(intent.Kind=="artist"){
@@ -482,12 +482,11 @@ internal static class OllamaAssistant
                 return n==0?null:string.Join(", ", tags);
             }
             if(intent.Kind=="clothes"){
-                string pick=found.FirstOrDefault(t=>t.Equals(intent.Target,StringComparison.OrdinalIgnoreCase))
-                    ??found.FirstOrDefault(t=>t.Contains(intent.Target,StringComparison.OrdinalIgnoreCase))
-                    ??found[0];
-                if(IsGarbageTag(pick)) return null;
                 tags=tags.Where(t=>!IsClothing(t)).ToList();
                 seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+                string pick=found.FirstOrDefault(t=>!IsGarbageTag(t)&&!IsClothing(t)==false)
+                    ??found.FirstOrDefault(t=>!IsGarbageTag(t))
+                    ??(Regex.IsMatch(original,@"(?i)lingerie")?"nude":"lingerie");
                 if(seen.Add(pick)) tags.Add(pick);
                 return string.Join(", ", tags);
             }
