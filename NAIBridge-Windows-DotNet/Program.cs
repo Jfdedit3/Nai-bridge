@@ -107,6 +107,7 @@ sealed class Bridge : Form
                 "stop" => Stop(),
                 "studio" => await OpenStudio(),
                 "import_image" => await Import(args["id"]!.GetValue<string>()),
+                "import_file" => await ImportFile(),
                 "download" => Download(args["id"]!.GetValue<string>()),
                 "save_credentials" => throw new Exception("La clé API est intégrée et non modifiable dans cette version."),
                 _ => throw new Exception("Commande inconnue")
@@ -259,10 +260,24 @@ sealed class Bridge : Form
     }
     string Cached(string id)
     {
-        if(id.Length==0 || !id.All(char.IsAsciiDigit))throw new Exception("Identifiant invalide");
+        if(files.TryGetValue(id,out var known)&&File.Exists(known))return known;
+        if(id.Length==0 || !(id.All(char.IsAsciiDigit)||id.StartsWith("local-",StringComparison.Ordinal)))throw new Exception("Identifiant invalide");
         string path=Path.Combine(data,"images",id+".png");
         if(!File.Exists(path))throw new Exception("Image absente du cache");
         return path;
+    }
+    async Task<object?> ImportFile()
+    {
+        using var dialog=new OpenFileDialog{Title="Importer une image",Filter="Images|*.png;*.jpg;*.jpeg;*.webp",CheckFileExists=true};
+        if(dialog.ShowDialog(this)!=DialogResult.OK)return "Import annulé";
+        var source=dialog.FileName;
+        var id="local-"+Guid.NewGuid().ToString("N")[..12];
+        Directory.CreateDirectory(Path.Combine(data,"images"));
+        var dest=Path.Combine(data,"images",id+".png");
+        File.Copy(source,dest,true);
+        files[id]=dest;
+        await Import(id);
+        return "Image envoyée vers l'éditeur NovelAI.";
     }
     async Task<object?> OpenStudio()
     {

@@ -33,6 +33,49 @@ internal static class OllamaLogic
         public override string ToString()=>Model.Name+" — "+(Bytes.HasValue?$"{Bytes.Value/1e9:F2} Go • installé":Model.Download+" • à télécharger");
     }
 
+    internal static int GuessContext(string name)
+    {
+        if (Regex.IsMatch(name, @"(?i)(0\.5b|1b|1\.5b|:0\.5|:1b)")) return 2048;
+        if (Regex.IsMatch(name, @"(?i)(32k|32768)")) return 32768;
+        if (Regex.IsMatch(name, @"(?i)(8k|8192|nemo)")) return 8192;
+        return 4096;
+    }
+
+    internal static Model Resolve(string name)
+    {
+        var catalog = Catalog.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (catalog is not null) return catalog with { Name = name };
+        return new Model(name, "installé", GuessContext(name));
+    }
+
+    internal static IEnumerable<(Model Model, long? Bytes, string Label)> BuildModelList(IReadOnlyDictionary<string, long> installed)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in installed.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!seen.Add(kv.Key)) continue;
+            var model = Resolve(kv.Key) with { Name = kv.Key };
+            string size = kv.Value > 0 ? $"{kv.Value / 1e9:F2} Go • installé" : "installé";
+            yield return (model, kv.Value, model.Name + " — " + size);
+        }
+        foreach (var model in Catalog)
+        {
+            if (installed.Keys.Any(k => string.Equals(k, model.Name, StringComparison.OrdinalIgnoreCase))) continue;
+            yield return (model, null, model.Name + " — " + model.Download + " • à télécharger");
+        }
+    }
+
+    internal const string EditSystemPrompt =
+        "You edit one NovelAI image prompt. Tags use Danbooru names with spaces (looking back), weights as 1.1::tag::. " +
+        "The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. " +
+        "Return ONLY the complete new prompt as a single comma-separated line of tags. " +
+        "Do not explain. Do not use markdown, code fences, or quotes. Do not write NONE, REMOVE, or ADD. " +
+        "Keep character, series and weighted tags unless the user asks to remove them.\n\n" +
+        "Examples:\n" +
+        "REQUEST: Remplis le prompt avec: 1girl, starry sky, night\nORIGINAL:\nOUTPUT: 1girl, starry sky, night\n\n" +
+        "REQUEST: Add a starry sky\nORIGINAL: 1girl, looking at viewer\nOUTPUT: 1girl, looking at viewer, starry sky, night sky\n\n" +
+        "REQUEST: Remove the hat\nORIGINAL: 1girl, hat, red dress\nOUTPUT: 1girl, red dress";
+
     internal static bool IsRepetitive(string value)
         {
             var words=Regex.Matches(value.ToLowerInvariant(),@"[\p{L}\p{N}]+").Select(x=>x.Value).ToArray();
@@ -319,24 +362,61 @@ internal static class OllamaLogic
             if(Regex.IsMatch(tag,@"(?i)(hair|eyes|ass|breast|thigh|bikini|swimsuit|blush|skin|pose|looking|hand|grabbing|curvy)")) return false;
             return tag.Length>=4&&!tag.Contains('_');
         }
+    internal static bool IsBlankOrNone(string? s)
+        => string.IsNullOrWhiteSpace(s) || Regex.IsMatch(s.Trim(), @"^(NONE|N/A|NA|NIL|NULL|RIEN|VIDE|[-–]+)$", RegexOptions.IgnoreCase);
+
+    internal static string? TagsFromInstruction(string? request)
+    {
+        if (string.IsNullOrWhiteSpace(request)) return null;
+        var m = Regex.Match(request.Trim(),
+            @"(?is)(?:remplis(?:-moi)?(?:\s+le)?(?:\s+champ)?(?:\s+prompt)?|fill(?:\s+in)?(?:\s+the)?(?:\s+prompt)?|écris|ecris|write|utilise|use|mets|mette[sz]?|prompt)\s*(?:le\s+prompt\s*)?(?:avec|with|to|:)?\s*[:\-–]?\s*(.+)$");
+        if (!m.Success) return null;
+        string tags = CleanModelAnswer(m.Groups[1].Value);
+        return IsBlankOrNone(tags) ? null : tags;
+    }
+
+    internal static string? ComposeEditedPrompt(string original, string? raw, string request)
+    {
+        string? fromUser = TagsFromInstruction(request);
+        string cleaned = CleanModelAnswer(raw, request);
+        if (Regex.IsMatch(raw ?? "", @"(?im)^(REMOVE|ADD|RETIRER|AJOUTER)\s*:") ||
+            Regex.IsMatch(cleaned, @"(?im)^(REMOVE|ADD|RETIRER|AJOUTER)\s*:"))
+        {
+            string delta = ApplyDelta(original, raw, request);
+            if (!string.IsNullOrWhiteSpace(delta) && !delta.Equals(original.Trim(), StringComparison.Ordinal) && !IsBlankOrNone(delta))
+                return delta;
+        }
+        if (!IsBlankOrNone(cleaned) && !Regex.IsMatch(cleaned, @"(?i)\b(REMOVE|ADD|RETIRER|AJOUTER)\s*:"))
+            return cleaned;
+        if (!string.IsNullOrWhiteSpace(fromUser))
+            return string.IsNullOrWhiteSpace(original) ? fromUser : (original.Trim().TrimEnd(',') + ", " + fromUser);
+        string fallback = ApplyDelta(original, raw, request);
+        if (!string.IsNullOrWhiteSpace(fallback) && !fallback.Equals(original.Trim(), StringComparison.Ordinal) && !IsBlankOrNone(fallback))
+            return fallback;
+        return fromUser;
+    }
+
     internal static string CleanModelAnswer(string? raw, string? request=null)
         {
             if(string.IsNullOrWhiteSpace(raw))return "";
             string s=raw.Trim();
             s=Regex.Replace(s,"```[a-zA-Z]*","").Replace("```","").Trim();
+            s=Regex.Replace(s,@"(?im)^\s*(OUTPUT|PROMPT|RESULT|RÉPONSE|REPONSE|NEW PROMPT)\s*:\s*","");
+            s=s.Trim().Trim('"','“','”','\'','«','»').Trim();
             if(!string.IsNullOrWhiteSpace(request)){
                 string req=request.Trim();
                 if(s.StartsWith(req,StringComparison.OrdinalIgnoreCase))s=s[req.Length..].TrimStart(' ',',',':','-');
-                s=s.Replace(req,"").Trim();
             }
             s=Regex.Replace(s,@"(?im)\s*Tags\s*:\s*#.*$","");
             s=Regex.Replace(s,@"#\w+","");
             var lines=s.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
             var kept=new List<string>();
             foreach(var line in lines){
-                if(Regex.IsMatch(line,@"(?i)^(REQUEST|ORIGINAL FIELD|CHAMPS ACTUELS|EXTRAITS WEB|DEMANDE|CHAMP\s+\d+|EDIT\s+\d+|Here is|Voici)\b"))continue;
-                if(Regex.IsMatch(line,@"(?i)^(je veux|améliore|ameliore|change|ajoute|modifie)\b"))continue;
-                kept.Add(line);
+                var item=Regex.Replace(line,@"(?im)^\s*(OUTPUT|PROMPT|RESULT)\s*:\s*","").Trim().Trim('"','“','”','\'');
+                if(IsBlankOrNone(item)) continue;
+                if(Regex.IsMatch(item,@"(?i)^(REQUEST|ORIGINAL(?: FIELD)?|CHAMPS ACTUELS|EXTRAITS WEB|DEMANDE|CHAMP\s+\d+|EDIT\s+\d+|Here is|Voici)\b"))continue;
+                if(Regex.IsMatch(item,@"(?i)^(je veux|améliore|ameliore|change|ajoute|modifie|remplis)\b") && !item.Contains(','))continue;
+                kept.Add(item);
             }
             s=string.Join(", ",kept).Trim();
             s=Regex.Replace(s,@"\s*,\s*",", ");

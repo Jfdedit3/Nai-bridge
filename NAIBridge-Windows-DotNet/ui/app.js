@@ -46,6 +46,7 @@ $('next').onclick=()=>{if(!busy&&cursors[page+1]!==undefined&&cursors[page+1]>cu
 $('medium').onchange=async()=>{await invoke('stop');page=0;cursors=[0];load();};
 $('stop').onclick=()=>run(async()=>{await invoke('stop');status('Arrêt demandé ; récupération des résultats déjà validés…');});
 $('studio').onclick=()=>run(()=>invoke('studio'));
+$('import-file').onclick=()=>run(async()=>{const result=await invoke('import_file');if(result)status(String(result));});
 $('settings').onclick=()=>status('Clé Rule34 intégrée • Session NovelAI conservée après votre première connexion.');
 $('close').onclick=()=>$('config').close();
 $('favorites').onclick=()=>{favoritesOnly=!favoritesOnly;render();status(favoritesOnly?'Favoris • import depuis le cache PNG original.':'Galerie');};

@@ -33,7 +33,7 @@ internal static class OllamaAssistant
         ((token)=>{
           const visible=e=>e.isConnected&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
           const editors=[...document.querySelectorAll('textarea,[contenteditable="true"],[contenteditable="plaintext-only"]')]
-            .filter(e=>visible(e)&&!e.disabled&&!e.readOnly&&!e.closest('[role="dialog"],[aria-modal="true"]')&&!e.parentElement?.closest('[contenteditable="true"],[contenteditable="plaintext-only"]'));
+            .filter(e=>visible(e)&&!e.disabled&&!e.readOnly&&!e.closest('#nai-bridge-root,#nai-bridge-panel')&&!e.closest('[role="dialog"],[aria-modal="true"]')&&!e.parentElement?.closest('[contenteditable="true"],[contenteditable="plaintext-only"]'));
           const read=e=>e.tagName==='TEXTAREA'?e.value:e.innerText;
           window.__naiAssistantSnapshot={token,editors,read,href:location.href};
           return {token,editors:editors.map((e,index)=>({index,label:(e.getAttribute('aria-label')||e.getAttribute('placeholder')||e.getAttribute('data-placeholder')||e.querySelector('[data-placeholder]')?.getAttribute('data-placeholder')||'').slice(0,100),text:read(e)||''}))};
@@ -54,17 +54,32 @@ internal static class OllamaAssistant
           if(!s||s.token!==p.token||s.href!==location.href)return false;
           const e=s.editors[p.index];
           if(!e||!e.isConnected||!e.getClientRects().length||e.disabled||e.readOnly||(s.read(e)||'')!==p.original)return false;
-          e.focus();
-          if(e.tagName==='TEXTAREA'){
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,p.text);
-            e.dispatchEvent(new Event('input',{bubbles:true}));
-            e.dispatchEvent(new Event('change',{bubbles:true}));
-          }else{
-            const r=document.createRange();r.selectNodeContents(e);
-            const selection=window.getSelection();selection.removeAllRanges();selection.addRange(r);
-            if(!document.execCommand('insertText',false,p.text))return false;
-          }
-          return true;
+          const read=s.read;
+          const write=(el,text)=>{
+            el.focus();
+            if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){
+              const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+              const desc=Object.getOwnPropertyDescriptor(proto,'value');
+              if(desc&&desc.set)desc.set.call(el,text);else el.value=text;
+              el.dispatchEvent(new InputEvent('input',{bubbles:true,cancelable:true,inputType:'insertReplacementText',data:text}));
+              el.dispatchEvent(new Event('input',{bubbles:true}));
+              el.dispatchEvent(new Event('change',{bubbles:true}));
+              return;
+            }
+            const selectAll=()=>{const r=document.createRange();r.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);};
+            try{selectAll();document.execCommand('selectAll',false,null);document.execCommand('insertText',false,text);}catch(_){}
+            if((read(el)||'').trim()===(text||'').trim())return;
+            try{selectAll();document.execCommand('delete',false,null);document.execCommand('insertText',false,text);}catch(_){}
+            if((read(el)||'').trim()===(text||'').trim())return;
+            try{
+              selectAll();
+              const dt=new DataTransfer();dt.setData('text/plain',text);
+              el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+            }catch(_){}
+            el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText',data:text}));
+          };
+          write(e,p.text);
+          return (read(e)||'').trim()===(p.text||'').trim();
         })
         """+"("+payload+")");
         await Task.Delay(250);
@@ -284,7 +299,7 @@ internal static class OllamaAssistant
             int conservativeMax=model.Context<=2048?1800:4200;
             if(target.Text.Length>conservativeMax)throw new InvalidOperationException("Ce champ est trop long pour une réécriture fiable avec ce modèle. Choisis un modèle avec davantage de contexte ou utilise l'éditeur manuel.");
             status.Text="Préparation du champ "+(target.Index+1)+"…";
-            string system="You edit one NovelAI prompt. NovelAI tags follow Danbooru names, written with spaces (looking back), weights as N::tag::. The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. Return EXACTLY two lines:\nREMOVE: tags to delete, or NONE\nADD: real Danbooru tags to add, or NONE\nKeep character, series and weighted tags unless asked. Do not invent tags. No French, no markdown, no REMOVE/ADD text inside the tags.";
+            string system=EditSystemPrompt;
             string request="REQUEST:\n"+user+"\n\nORIGINAL FIELD:\n"+target.Text;
             var raw=await LocalGenerate(model.Name,system,request,model.Context,token);
             token.ThrowIfCancellationRequested();
@@ -311,7 +326,7 @@ internal static class OllamaAssistant
             }
             else found=await SearchDanbooru(query, token);
             string deterministic=ApplyIntent(target.Text, intent, found)??"";
-            string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
+            string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:(ComposeEditedPrompt(target.Text, raw, user)??"");
             if(Regex.IsMatch(answer??"",@"(?i)\b(REMOVE|ADD|RETIRER|AJOUTER)\s*:")) answer="";
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -323,12 +338,45 @@ internal static class OllamaAssistant
             Say("Assistant","Une proposition distincte pour le champ "+(target.Index+1)+" est prête. Vérifie-la puis clique sur « Appliquer dans NovelAI ». Les autres champs restent intacts.");
             status.Text="Modification proposée — validation nécessaire.";
         }
+        static int GuessContext(string name)
+        {
+            if(Regex.IsMatch(name,@"(?i)(0\.5b|1b|1\.5b|:0\.5|:1b)"))return 2048;
+            if(Regex.IsMatch(name,@"(?i)(32k|32768)"))return 32768;
+            if(Regex.IsMatch(name,@"(?i)(8k|8192|nemo)"))return 8192;
+            return 4096;
+        }
+        static Model ResolveModel(string name)
+        {
+            var catalog=Catalog.FirstOrDefault(m=>string.Equals(m.Name,name,StringComparison.OrdinalIgnoreCase));
+            if(catalog is not null)return catalog with { Name=name };
+            return new Model(name,"installé",GuessContext(name));
+        }
         void FillModels(Dictionary<string,long> installed,string? preferred)
         {
             models.Items.Clear();
-            foreach(var m in Catalog)models.Items.Add(new ModelItem(m,installed.TryGetValue(m.Name,out var bytes)?bytes:null));
-            models.SelectedIndex=Array.FindIndex(Catalog,m=>m.Name==preferred&&installed.ContainsKey(m.Name));
-            if(models.SelectedIndex<0){int i=Array.FindLastIndex(Catalog,m=>installed.ContainsKey(m.Name));models.SelectedIndex=i>=0?i:3;}
+            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var kv in installed.OrderBy(x=>x.Key,StringComparer.OrdinalIgnoreCase))
+            {
+                if(!seen.Add(kv.Key))continue;
+                models.Items.Add(new ModelItem(ResolveModel(kv.Key) with { Name=kv.Key },kv.Value));
+            }
+            foreach(var m in Catalog)
+            {
+                if(installed.Keys.Any(k=>string.Equals(k,m.Name,StringComparison.OrdinalIgnoreCase)))continue;
+                models.Items.Add(new ModelItem(m,null));
+            }
+            int pick=-1;
+            for(int i=0;i<models.Items.Count;i++)
+            {
+                if(models.Items[i] is ModelItem item && string.Equals(item.Model.Name,preferred,StringComparison.OrdinalIgnoreCase) && item.Bytes is not null)
+                { pick=i; break; }
+            }
+            if(pick<0)
+            {
+                for(int i=0;i<models.Items.Count;i++)
+                    if(models.Items[i] is ModelItem item && item.Bytes is not null){ pick=i; break; }
+            }
+            models.SelectedIndex=pick>=0?pick:(models.Items.Count>0?0:-1);
         }
         void UpdateControls()
         {
@@ -354,9 +402,14 @@ internal static class OllamaAssistant
             try {
                 using var r=await local.GetAsync("api/tags",timeout.Token);r.EnsureSuccessStatusCode();
                 using var doc=JsonDocument.Parse(await r.Content.ReadAsStringAsync(timeout.Token));
-                var installed=new Dictionary<string,long>(StringComparer.Ordinal);
+                var installed=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
                 foreach(var m in doc.RootElement.GetProperty("models").EnumerateArray())
-                    if(m.TryGetProperty("name",out var n)&&m.TryGetProperty("size",out var size)&&size.TryGetInt64(out long bytes)&&n.GetString() is string name)installed[name]=bytes;
+                    if(m.TryGetProperty("name",out var n)&&n.GetString() is string name&&!string.IsNullOrWhiteSpace(name))
+                    {
+                        long bytes=0;
+                        if(m.TryGetProperty("size",out var size)&&size.TryGetInt64(out var b))bytes=b;
+                        installed[name]=bytes;
+                    }
                 FillModels(installed,SelectedModel?.Model.Name);connected=true;
                 if(SelectedModel?.Bytes==null){settingsOpen=true;settingsPanel.Visible=true;}
                 status.Text="Ollama connecté. Sélectionnez un modèle installé ou téléchargez-le.";
@@ -702,15 +755,57 @@ internal static class OllamaAssistant
             if(Regex.IsMatch(tag,@"(?i)(hair|eyes|ass|breast|thigh|bikini|swimsuit|blush|skin|pose|looking|hand|grabbing|curvy)")) return false;
             return tag.Length>=4&&!tag.Contains('_');
         }
+        const string EditSystemPrompt =
+            "You edit one NovelAI image prompt. Tags use Danbooru names with spaces (looking back), weights as 1.1::tag::. " +
+            "The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. " +
+            "Return ONLY the complete new prompt as a single comma-separated line of tags. " +
+            "Do not explain. Do not use markdown, code fences, or quotes. Do not write NONE, REMOVE, or ADD. " +
+            "Keep character, series and weighted tags unless the user asks to remove them.\n\n" +
+            "Examples:\n" +
+            "REQUEST: Remplis le prompt avec: 1girl, starry sky, night\nORIGINAL:\nOUTPUT: 1girl, starry sky, night\n\n" +
+            "REQUEST: Add a starry sky\nORIGINAL: 1girl, looking at viewer\nOUTPUT: 1girl, looking at viewer, starry sky, night sky\n\n" +
+            "REQUEST: Remove the hat\nORIGINAL: 1girl, hat, red dress\nOUTPUT: 1girl, red dress";
+        static bool IsBlankOrNone(string? s)
+            => string.IsNullOrWhiteSpace(s) || Regex.IsMatch(s.Trim(), @"^(NONE|N/A|NA|NIL|NULL|RIEN|VIDE|[-–]+)$", RegexOptions.IgnoreCase);
+        static string? TagsFromInstruction(string? request)
+        {
+            if (string.IsNullOrWhiteSpace(request)) return null;
+            var m = Regex.Match(request.Trim(),
+                @"(?is)(?:remplis(?:-moi)?(?:\s+le)?(?:\s+champ)?(?:\s+prompt)?|fill(?:\s+in)?(?:\s+the)?(?:\s+prompt)?|écris|ecris|write|utilise|use|mets|mette[sz]?|prompt)\s*(?:le\s+prompt\s*)?(?:avec|with|to|:)?\s*[:\-–]?\s*(.+)$");
+            if (!m.Success) return null;
+            string tags = CleanModelAnswer(m.Groups[1].Value);
+            return IsBlankOrNone(tags) ? null : tags;
+        }
+        static string? ComposeEditedPrompt(string original, string? raw, string request)
+        {
+            string? fromUser = TagsFromInstruction(request);
+            string cleaned = CleanModelAnswer(raw, request);
+            if (Regex.IsMatch(raw ?? "", @"(?im)^(REMOVE|ADD|RETIRER|AJOUTER)\s*:") ||
+                Regex.IsMatch(cleaned, @"(?im)^(REMOVE|ADD|RETIRER|AJOUTER)\s*:"))
+            {
+                string delta = ApplyDelta(original, raw, request);
+                if (!string.IsNullOrWhiteSpace(delta) && !delta.Equals(original.Trim(), StringComparison.Ordinal) && !IsBlankOrNone(delta))
+                    return delta;
+            }
+            if (!IsBlankOrNone(cleaned) && !Regex.IsMatch(cleaned, @"(?i)\b(REMOVE|ADD|RETIRER|AJOUTER)\s*:"))
+                return cleaned;
+            if (!string.IsNullOrWhiteSpace(fromUser))
+                return string.IsNullOrWhiteSpace(original) ? fromUser : (original.Trim().TrimEnd(',') + ", " + fromUser);
+            string fallback = ApplyDelta(original, raw, request);
+            if (!string.IsNullOrWhiteSpace(fallback) && !fallback.Equals(original.Trim(), StringComparison.Ordinal) && !IsBlankOrNone(fallback))
+                return fallback;
+            return fromUser;
+        }
         static string CleanModelAnswer(string? raw, string? request=null)
         {
             if(string.IsNullOrWhiteSpace(raw))return "";
             string s=raw.Trim();
             s=Regex.Replace(s,"```[a-zA-Z]*","").Replace("```","").Trim();
+            s=Regex.Replace(s,@"(?im)^\s*(OUTPUT|PROMPT|RESULT|RÉPONSE|REPONSE|NEW PROMPT)\s*:\s*","");
+            s=s.Trim().Trim('"','“','”','\'','«','»').Trim();
             if(!string.IsNullOrWhiteSpace(request)){
                 string req=request.Trim();
                 if(s.StartsWith(req,StringComparison.OrdinalIgnoreCase))s=s[req.Length..].TrimStart(' ',',',':','-');
-                s=s.Replace(req,"").Trim();
             }
             s=Regex.Replace(s,@"(?im)\s*Tags\s*:\s*#.*$","");
             s=Regex.Replace(s,@"#\w+","");

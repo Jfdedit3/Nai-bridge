@@ -81,6 +81,10 @@ $("next").onclick = () => { if (!busy && cursors[page + 1] !== undefined && curs
 $("medium").onchange = async () => { await invoke("stop"); page = 0; cursors = [0]; load(); };
 $("stop").onclick = () => run(async () => { await invoke("stop"); status("Arrêt demandé ; récupération des résultats déjà validés…"); });
 $("studio").onclick = () => run(() => invoke("studio"));
+$("import-file").onclick = () => run(async () => {
+  const result = await invoke("import_file");
+  if (result) status(String(result));
+});
 $("settings").onclick = () => run(async () => {
   const s = await invoke("get_settings");
   $("uid").value = s.userId || "";

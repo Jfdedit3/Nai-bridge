@@ -283,24 +283,57 @@ internal static class PhotinoJs
         if (scriptsInstalled) return;
         var manager = webkit_web_view_get_user_content_manager(view);
         if (manager == 0) return;
+        string[] allow = { "https://novelai.net/*", "https://*.novelai.net/*" };
         foreach (var source in new[] { assistantJs, importJs })
         {
             if (string.IsNullOrWhiteSpace(source)) continue;
-            // Document-end is enough for document.body; also add document-start so
-            // SPA shells that replace the document still get a later end injection
-            // plus our JS-side retry/observer. Both times, all frames, no URL filter.
-            AddScript(manager, source, InjectAtDocumentStart);
-            AddScript(manager, source, InjectAtDocumentEnd);
+            AddScript(manager, source, InjectAtDocumentStart, allow);
+            AddScript(manager, source, InjectAtDocumentEnd, allow);
         }
         scriptsInstalled = !string.IsNullOrWhiteSpace(assistantJs) || !string.IsNullOrWhiteSpace(importJs);
     }
 
-    static void AddScript(nint manager, string javascript, int time)
+    static void AddScript(nint manager, string javascript, int time, string[]? allow = null)
     {
-        var script = webkit_user_script_new(Utf8Z(javascript), InjectAllFrames, time, 0, 0);
-        if (script == 0) return;
-        webkit_user_content_manager_add_script(manager, script);
-        webkit_user_script_unref(script);
+        nint allowPtr = 0;
+        var held = new List<nint>();
+        try
+        {
+            if (allow is { Length: > 0 })
+            {
+                allowPtr = Marshal.AllocHGlobal(nint.Size * (allow.Length + 1));
+                for (int i = 0; i < allow.Length; i++)
+                {
+                    var s = Marshal.StringToCoTaskMemUTF8(allow[i]);
+                    held.Add(s);
+                    Marshal.WriteIntPtr(allowPtr, i * nint.Size, s);
+                }
+                Marshal.WriteIntPtr(allowPtr, allow.Length * nint.Size, 0);
+            }
+            var script = webkit_user_script_new(Utf8Z(javascript), InjectAllFrames, time, allowPtr, 0);
+            if (script == 0) return;
+            webkit_user_content_manager_add_script(manager, script);
+            webkit_user_script_unref(script);
+        }
+        finally
+        {
+            foreach (var s in held) Marshal.FreeCoTaskMem(s);
+            if (allowPtr != 0) Marshal.FreeHGlobal(allowPtr);
+        }
+    }
+
+    internal static async Task ToggleInjectedAssistant()
+    {
+        var window = host;
+        if (window is null) return;
+        try
+        {
+            var ready = await Evaluate(window, "typeof window.__naiBridgeToggleAssistant");
+            if (ready?.Trim('"') != "function" && !string.IsNullOrWhiteSpace(assistantJs))
+                await Evaluate(window, assistantJs + "\ntrue");
+            await Evaluate(window, "window.__naiBridgeToggleAssistant && window.__naiBridgeToggleAssistant()");
+        }
+        catch { /* The native button still exists if the page blocked JS. */ }
     }
 
     static void HookLoadChanged(nint view)
@@ -376,14 +409,7 @@ internal static class PhotinoJs
         };
         assistantClicked = (_, _) =>
         {
-            try
-            {
-                ShowAssistant?.Invoke();
-                var window = host;
-                var js = assistantJs;
-                if (window is not null && !string.IsNullOrWhiteSpace(js))
-                    _ = Evaluate(window, js + "\nwindow.__naiBridgeMountAssistant && window.__naiBridgeMountAssistant(); true");
-            }
+            try { _ = ToggleInjectedAssistant(); }
             catch { }
         };
         backHandle = GCHandle.Alloc(backClicked);
