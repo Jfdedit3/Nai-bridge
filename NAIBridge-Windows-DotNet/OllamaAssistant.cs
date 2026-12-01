@@ -401,6 +401,14 @@ internal static class OllamaAssistant
             }
             return list;
         }
+        static bool IsUnwantedDump(string tag, string request)
+        {
+            if(tag.Contains('(')||tag.Contains(')')) return true;
+            if(Regex.IsMatch(tag,@"(?i)\b(meme|tom holland|sex from|fingering|footjob|object insertion|nipple stimulation|reach-around|hug from|kiss from|grabbing from)\b")) return true;
+            bool askedSex=Regex.IsMatch(request,@"(?i)sex|fuck|anal|vaginal|penetration|fingering|footjob");
+            if(!askedSex&&Regex.IsMatch(tag,@"(?i)\b(sex|fuck|fingering|footjob|insertion|penetration)\b")) return true;
+            return false;
+        }
         static string? DeterministicEdit(string original, string request, IReadOnlyList<string> danbooru)
         {
             if(string.IsNullOrWhiteSpace(original)||string.IsNullOrWhiteSpace(request)) return null;
@@ -410,17 +418,21 @@ internal static class OllamaAssistant
             if(removeOnly) return null;
             var tags=SplitTags(original).ToList();
             var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            var wanted=QueriesFor(request).Select(x=>x.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int added=0;
             foreach(var t in danbooru){
-                if(IsGarbageTag(t)) continue;
-                if(seen.Add(t)) tags.Add(t);
+                if(added>=5) break;
+                if(IsGarbageTag(t)||IsUnwantedDump(t, request)) continue;
+                if(!wanted.Contains(t)) continue;
+                if(seen.Add(t)){ tags.Add(t); added++; }
             }
             tags=tags.Where(t=>!IsGarbageTag(t)).ToList();
-            return tags.Count==0?null:string.Join(", ", tags);
+            return added==0?null:string.Join(", ", tags);
         }
         static IEnumerable<string> QueriesFor(string request)
         {
             var q=new List<string>();
-            if(Regex.IsMatch(request,@"(?i)pose|posture|position")) q.AddRange(new[]{"looking back","from behind","arched back","bent over","hands on own ass"});
+            if(Regex.IsMatch(request,@"(?i)pose|posture|position")) q.AddRange(new[]{"looking back","from behind","arched back","ass focus"});
             if(Regex.IsMatch(request,@"(?i)expression|visage|blush|gêné|gene|shy")) q.AddRange(new[]{"embarrassed","heavy blush","shy","ahegao"});
             if(Regex.IsMatch(request,@"(?i)vêtement|vetement|bikini|maillot|habit|clothing")) q.AddRange(new[]{"micro bikini","side-tie bikini","swimsuit"});
             if(Regex.IsMatch(request,@"(?i)cheveux|hair")) q.AddRange(new[]{"long hair","messy hair"});
