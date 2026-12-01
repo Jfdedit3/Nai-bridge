@@ -474,15 +474,28 @@ internal static class OllamaAssistant
                 }
                 return n==0?null:string.Join(", ", tags);
             }
-            string pick=found.FirstOrDefault(t=>t.Equals(intent.Target,StringComparison.OrdinalIgnoreCase))
-                ??found.FirstOrDefault(t=>t.Contains(intent.Target,StringComparison.OrdinalIgnoreCase))
-                ??found[0];
-            if(IsGarbageTag(pick)) return null;
-            if(intent.Kind=="clothes"||Regex.IsMatch(pick,@"(?i)nude|clothed|bikini|lingerie|dress|uniform"))
+            if(intent.Kind=="clothes"){
+                string pick=found.FirstOrDefault(t=>t.Equals(intent.Target,StringComparison.OrdinalIgnoreCase))
+                    ??found.FirstOrDefault(t=>t.Contains(intent.Target,StringComparison.OrdinalIgnoreCase))
+                    ??found[0];
+                if(IsGarbageTag(pick)) return null;
                 tags=tags.Where(t=>!IsClothing(t)).ToList();
-            seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
-            if(seen.Add(pick)) tags.Add(pick);
-            return string.Join(", ", tags);
+                seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+                if(seen.Add(pick)) tags.Add(pick);
+                return string.Join(", ", tags);
+            }
+            int added=0;
+            foreach(var t in found){
+                if(added>=6) break;
+                if(IsGarbageTag(t)||t.Contains('(')) continue;
+                if(!t.Contains(intent.Target,StringComparison.OrdinalIgnoreCase)&&!intent.Target.Contains(t,StringComparison.OrdinalIgnoreCase)) continue;
+                if(seen.Add(t)){ tags.Add(t); added++; }
+            }
+            if(added==0){
+                string pick=found.FirstOrDefault(t=>!IsGarbageTag(t));
+                if(!string.IsNullOrWhiteSpace(pick)&&seen.Add(pick)){ tags.Add(pick); added++; }
+            }
+            return added==0?null:string.Join(", ", tags);
         }
         static string? SmartEdit(string original, string request, IReadOnlyList<string> danbooru)
         {
