@@ -250,6 +250,13 @@ internal static class OllamaAssistant
         {
             var model=SelectedModel?.Model??throw new InvalidOperationException("Modèle absent.");
             var snapshot=await ReadPageAsync(view);lastSnapshot=snapshot;UpdatePageInfo(snapshot);
+            var cast=ParseCast(user);
+            if(cast.Count>=2){
+                status.Text="Ajout des personnages…";
+                string added=await AddCharacterSlotsAsync(view,cast);
+                Say("Assistant","Personnages ajoutés dans NovelAI : "+string.Join(", ",cast)+". "+added);
+                snapshot=await ReadPageAsync(view);lastSnapshot=snapshot;UpdatePageInfo(snapshot);
+            }
             proposalSnapshot=null;proposalTarget=null;proposalPanel.Visible=false;output.Clear();
             Editor? target=null;
             var match=Regex.Match(user,@"(?i)\bchamp\s*#?\s*(\d+)\b");
@@ -452,6 +459,57 @@ internal static class OllamaAssistant
 
 
 
+
+        static List<string> ParseCast(string request)
+        {
+            var list=new List<string>();
+            int girls=0,boys=0,others=0;
+            var gm=Regex.Matches(request,@"(?i)(\d+)\s*(?:girl|girls|fille|femmes?|female)");
+            var bm=Regex.Matches(request,@"(?i)(\d+)\s*(?:boy|boys|garçon|garcon|homme|male)");
+            foreach(System.Text.RegularExpressions.Match m in gm) girls+=int.Parse(m.Groups[1].Value);
+            foreach(System.Text.RegularExpressions.Match m in bm) boys+=int.Parse(m.Groups[1].Value);
+            if(girls==0&&Regex.IsMatch(request,@"(?i)\b(girl|fille|female|femme)\b")) girls=1;
+            if(boys==0&&Regex.IsMatch(request,@"(?i)\b(boy|garçon|garcon|male|homme)\b")) boys=1;
+            var cm=Regex.Match(request,@"(?i)(\d+)\s*personnages?");
+            if(cm.Success){
+                int n=int.Parse(cm.Groups[1].Value);
+                others=Math.Max(0,n-girls-boys);
+            }
+            for(int i=0;i<girls;i++) list.Add("Female");
+            for(int i=0;i<boys;i++) list.Add("Male");
+            for(int i=0;i<others;i++) list.Add("Other");
+            return list;
+        }
+        static async Task<string> AddCharacterSlotsAsync(WebView2 view, List<string> cast)
+        {
+            string payload=JsonSerializer.Serialize(cast);
+            string script="((genders)=>{"+"""
+              const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+              const text=e=>(e.innerText||e.textContent||'').trim();
+              const visible=e=>e.getClientRects().length>0;
+              return (async()=>{
+                let added=0;
+                for(const gender of genders){
+                  const header=[...document.querySelectorAll('div,span,p,h2,h3,label')].find(e=>/^character prompts$/i.test(text(e))&&visible(e));
+                  if(!header) return 'section Character Prompts introuvable';
+                  const row=header.parentElement;
+                  const plus=[...(row?row.querySelectorAll('button'):[])].find(b=>/\+|add/i.test((b.getAttribute('aria-label')||'')+text(b)))
+                    ||[...document.querySelectorAll('button')].find(b=>visible(b)&&text(b)==='+');
+                  if(!plus) return 'bouton + introuvable';
+                  plus.click();
+                  await sleep(300);
+                  const opt=[...document.querySelectorAll('button,[role="menuitem"],div,span')].find(e=>visible(e)&&text(e)===gender);
+                  if(!opt) return 'option '+gender+' introuvable';
+                  (opt.closest('button,[role="menuitem"]')||opt).click();
+                  await sleep(250);
+                  added++;
+                }
+                return added+' champ(s) Character ajouté(s)';
+              })();
+            """+"})("+payload+")";
+            var raw=await view.CoreWebView2.ExecuteScriptAsync(script);
+            return raw?.Trim('"')??"";
+        }
         sealed record Intent(string Action, string Target, string Kind);
         static Intent ExtractIntent(string request)
         {
