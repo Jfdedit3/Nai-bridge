@@ -16,12 +16,13 @@ Android 8 ou plus, processeur 64 bits ARM (presque tous les téléphones récent
 - **Galerie** : la même interface que Windows (`NAIBridge-Windows-DotNet/ui`, copiée à la compilation). Recherche Rule34 `novelai` (Tout / 2D / 3D), 50 PNG originaux par page, métadonnées NovelAI vérifiées (texte PNG et « stealth » dans la couche alpha), images modifiées refusées sauf comptes vérifiés (même `PostPolicy`), favoris, téléchargement du PNG original.
 - **Importer** : ouvre NovelAI et injecte le PNG avec le même script `direct-import.js` que Windows. Aucune génération n'est lancée automatiquement.
 - **NovelAI** intégré, session conservée. Les images générées téléchargées depuis NovelAI vont dans Images › NAI Bridge. Menu ⋮ : affichage ordinateur ou mobile.
-- **Assistant IA** sous NovelAI (téléphone en portrait) ou à droite (paysage, tablette) : lit les champs de l'éditeur, discute en français, propose une modification d'un seul champ, insérée **uniquement** avec « Appliquer dans NovelAI » (vérifiée ensuite, sinon copiée dans le presse-papiers). « Modifier les champs » pour l'édition manuelle, ajout des emplacements Character Prompts (« 2 filles et 1 garçon »), recherche des tags Danbooru, recherche Internet facultative (clé Ollama Web Search ou Wikipédia) avec confirmation de chaque requête.
+- **Assistant IA** sous NovelAI (téléphone en portrait) ou à droite (paysage, tablette) : lit les champs de l'éditeur, discute en français, propose une modification d'un seul champ, insérée **uniquement** avec « Appliquer dans NovelAI » (vérifiée ensuite, sinon copiée dans le presse-papiers). « Modifier les champs » pour l'édition manuelle, ajout des emplacements Character Prompts (« 2 filles et 1 garçon »), recherche des tags Danbooru, recherche Internet facultative (clé Ollama Web Search ou Wikipédia) avec confirmation de chaque requête. Le modèle se choisit en haut du panneau Assistant (liste + bouton « Télécharger un modèle »), ou via le menu ⋮ › « Modèles IA ».
 - **Mises à jour** depuis les releases GitHub `android-<numéro>` de ce dépôt.
 
 ## Modèles IA
 
-Deux moteurs, au choix dans « ⚙ Modèles / Internet » :
+Deux moteurs, au choix dans la liste en haut du panneau Assistant. Le bouton « Télécharger un modèle » (aussi dans le menu ⋮ › « Modèles IA ») ouvre le catalogue : les 8 modèles GGUF avec leur taille, un badge « Recommandé » sur Dolphin 3.0 Llama 3.2 1B (le plus léger), et la progression du téléchargement. Après l'installation, le modèle est sélectionné automatiquement et l'analyse de la page se lance dès que les champs NovelAI sont visibles. S'il n'y a encore aucun modèle, un encadré le dit clairement.
+
 
 - **Sur le téléphone (llama.cpp)**, sans serveur. Modèles GGUF Q4_K_M téléchargés depuis Hugging Face, vérifiés par SHA-256 et stockés dans l'espace privé de l'application :
   | Modèle | Taille | Conseil |
