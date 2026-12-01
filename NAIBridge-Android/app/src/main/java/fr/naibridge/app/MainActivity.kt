@@ -36,6 +36,8 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,6 +52,13 @@ import java.io.File
  * WebView with direct import, and the assistant panel next to (or below) NovelAI.
  */
 class MainActivity : ComponentActivity(), AssistantPanel.Host {
+    /** lifecycleScope plus a handler: a failing coroutine is logged and shown instead of closing the app. */
+    private val uiScope by lazy {
+        lifecycleScope + CoroutineExceptionHandler { _, e ->
+            CrashLog.append("Erreur interceptée (interface)", e)
+            try { toast("Erreur : " + (e.message ?: e.javaClass.simpleName)) } catch (_: Throwable) {}
+        }
+    }
     private lateinit var gallery: WebView
     private var galleryProxy: JavaScriptReplyProxy? = null
     private lateinit var root: FrameLayout
@@ -157,7 +166,7 @@ class MainActivity : ComponentActivity(), AssistantPanel.Host {
         if (cmd == "__menu") { showMenu(gallery); return }
         val request = message.optInt("request", -1)
         val args = message.optJSONObject("args") ?: JSONObject()
-        lifecycleScope.launch {
+        uiScope.launch {
             try {
                 val result: Any? = when (cmd) {
                     "search" -> doSearch(args)
@@ -199,7 +208,7 @@ class MainActivity : ComponentActivity(), AssistantPanel.Host {
         val (request, id) = downloadRequest ?: return
         downloadRequest = null
         if (uri == null) { reply(request, "Téléchargement annulé", null); return }
-        lifecycleScope.launch {
+        uiScope.launch {
             try {
                 withContext(Dispatchers.IO) {
                     contentResolver.openOutputStream(uri)?.use { out -> search.cached(id).inputStream().use { it.copyTo(out) } } ?: throw IllegalStateException("Destination illisible")
@@ -258,7 +267,7 @@ class MainActivity : ComponentActivity(), AssistantPanel.Host {
             }
         }
         novel = web
-        val panel = AssistantPanel(this, lifecycleScope, web, this)
+        val panel = AssistantPanel(this, uiScope, web, this)
         assistant = panel
 
         val toolbar = FlowRow(this).apply {
@@ -354,7 +363,7 @@ class MainActivity : ComponentActivity(), AssistantPanel.Host {
                 r.onload=()=>NAIBridgeNovel.postMessage(JSON.stringify({name,data:r.result}));r.readAsDataURL(b);})(${JSONObject.quote(url)},${JSONObject.quote(name)})
             """.trimIndent(), null)
         } else if (url.startsWith("https://")) {
-            lifecycleScope.launch {
+            uiScope.launch {
                 try {
                     val bytes = Http.request(url, limit = 200_000_000, followRedirects = true, timeoutMs = 60_000)
                     saveBytes(name, mime ?: "application/octet-stream", bytes)
@@ -366,7 +375,7 @@ class MainActivity : ComponentActivity(), AssistantPanel.Host {
     private fun saveDataUrl(name: String, dataUrl: String) {
         val m = Regex("^data:([^;,]*)(;base64)?,(.*)$", RegexOption.DOT_MATCHES_ALL).find(dataUrl) ?: return
         val bytes = if (m.groupValues[2].isNotEmpty()) Base64.decode(m.groupValues[3], Base64.DEFAULT) else Uri.decode(m.groupValues[3]).toByteArray()
-        lifecycleScope.launch { saveBytes(name, m.groupValues[1].ifEmpty { "image/png" }, bytes) }
+        uiScope.launch { saveBytes(name, m.groupValues[1].ifEmpty { "image/png" }, bytes) }
     }
 
     private suspend fun saveBytes(name: String, mime: String, bytes: ByteArray) {
@@ -408,10 +417,10 @@ class MainActivity : ComponentActivity(), AssistantPanel.Host {
                     assistant?.openModelManager()
                 }
                 1 -> openSettings()
-                2 -> lifecycleScope.launch {
+                2 -> uiScope.launch {
                     try { AppUpdater.checkAndUpdate(this@MainActivity) } catch (e: Exception) { Ui.info(this@MainActivity, "Mise à jour", e.message ?: e.toString()) }
                 }
-                3 -> lifecycleScope.launch {
+                3 -> uiScope.launch {
                     if (Ui.confirm(this@MainActivity, "Accès 18+", "Effacer la confirmation locale et fermer NAI Bridge ?")) {
                         AgeConfirmation.reset(this@MainActivity); search.stop(); finishAffinity()
                     }

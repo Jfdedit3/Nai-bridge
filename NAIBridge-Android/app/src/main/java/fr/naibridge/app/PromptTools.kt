@@ -5,10 +5,27 @@ package fr.naibridge.app
  * Kept free of Android APIs so they can be unit-tested on the JVM.
  */
 object PromptTools {
-    private fun rx(pattern: String) = Regex("(?U)$pattern")
-    private fun ci(pattern: String) = Regex("(?U)(?i)$pattern")
+    /**
+     * Android compiles java.util.regex with ICU, which rejects the inline `(?U)` flag
+     * (PatternSyntaxException at class init → ExceptionInInitializerError → app crash).
+     * Use only flags both ICU and the JVM accept, and spell word characters explicitly.
+     */
+    internal const val W = "[\\p{L}\\p{N}_]"
+    private val NEVER = Regex("(?!)")
 
-    val EDIT_WORDS = ci("(?:modifi\\w*|corrig\\w*|amélior\\w*|amelior\\w*|ajout\\w*|retir\\w*|supprim\\w*|remplac\\w*|chang\\w*|optimis\\w*|réécri\\w*|reecri\\w*|enlev\\w*|vire\\w*|rewrite|edit|improve|change|remove|delete|ne met pas|pas de tag|français|francais)\\b")
+    internal fun compile(pattern: String, ignoreCase: Boolean): Regex = try {
+        val flags = if (ignoreCase) java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE else 0
+        java.util.regex.Pattern.compile(pattern, flags).toRegex()
+    } catch (t: Throwable) {
+        // Never let a bad pattern take the whole app down: log and match nothing.
+        try { android.util.Log.e("NAIBridge", "Regex invalide : $pattern", t) } catch (_: Throwable) {}
+        NEVER
+    }
+
+    private fun rx(pattern: String) = compile(pattern, false)
+    private fun ci(pattern: String) = compile(pattern, true)
+
+    val EDIT_WORDS = ci("(?:modifi$W*|corrig$W*|amélior$W*|amelior$W*|ajout$W*|retir$W*|supprim$W*|remplac$W*|chang$W*|optimis$W*|réécri$W*|reecri$W*|enlev$W*|vire$W*|rewrite|edit|improve|change|remove|delete|ne met pas|pas de tag|français|francais)\\b")
 
     fun wantsEdit(request: String): Boolean = EDIT_WORDS.containsMatchIn(request)
 
