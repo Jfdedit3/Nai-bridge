@@ -289,7 +289,7 @@ internal static class OllamaAssistant
                     if(!danbooru.Contains(hit, StringComparer.OrdinalIgnoreCase)) danbooru.Add(hit);
                 if(danbooru.Count>=12) break;
             }
-            string deterministic=StripFrench(target.Text, user)??DeterministicEdit(target.Text, user, danbooru)??"";
+            string deterministic=StripFrench(target.Text, user)??ChangeClothes(target.Text, user)??DeterministicEdit(target.Text, user, danbooru)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -410,6 +410,22 @@ internal static class OllamaAssistant
             return false;
         }
 
+
+        static string? ChangeClothes(string original, string request)
+        {
+            if(!Regex.IsMatch(request,@"(?i)vêtement|vetement|habit|clothing|tenue|outfit|bikini|maillot")) return null;
+            bool change=Regex.IsMatch(request,@"(?i)chang|remplac|modifi|autre|différent|different");
+            if(!change) return null;
+            var tags=SplitTags(original).Where(t=>!IsClothing(t)).ToList();
+            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            foreach(var t in new[]{"lingerie","black lingerie","see-through clothes","lace trim"})
+                if(seen.Add(t)) tags.Add(t);
+            return string.Join(", ", tags);
+        }
+        static bool IsClothing(string tag)
+        {
+            return Regex.IsMatch(tag,@"(?i)\b(bikini|swimsuit|maillot|dress|shirt|skirt|bra|panties|lingerie|clothes|uniform|outfit|apron|leotard|stockings|thighhighs|garter|nude|naked)\b");
+        }
         static string? StripFrench(string original, string request)
         {
             if(!Regex.IsMatch(request,@"(?i)fran[cç]ais|french|pas de tag|ne met pas")) return null;
