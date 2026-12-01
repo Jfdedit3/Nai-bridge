@@ -475,7 +475,7 @@ internal static class OllamaAssistant
         }
         static string? SmartEdit(string original, string request, IReadOnlyList<string> danbooru)
         {
-            string? hit=StripFrench(original, request)??ChangeClothes(original, request)??AddArtists(original, request);
+            string? hit=StripFrench(original, request)??ChangeClothes(original, request);
             if(!string.IsNullOrWhiteSpace(hit)) return hit;
             var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
             var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
