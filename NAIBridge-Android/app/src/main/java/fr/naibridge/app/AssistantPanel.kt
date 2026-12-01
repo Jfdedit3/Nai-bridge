@@ -25,7 +25,9 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -43,7 +45,7 @@ import kotlin.coroutines.resume
  */
 class AssistantPanel(
     private val activity: Activity,
-    private val scope: CoroutineScope,
+    parentScope: CoroutineScope,
     novel: WebView,
     private val host: Host,
 ) {
@@ -53,6 +55,9 @@ class AssistantPanel(
     }
 
     private val ctx: Context = activity
+
+    /** Any error escaping a coroutine is logged and shown, never allowed to close the app. */
+    private val scope: CoroutineScope = parentScope + CoroutineExceptionHandler { _, e -> showFailure(e) }
     private val page = NovelPage(novel)
     private val prefs = AppPrefs(activity)
     private val secure = SecureStore(activity)
@@ -271,6 +276,21 @@ class AssistantPanel(
         }
     }
 
+    private fun showFailure(e: Throwable) {
+        val root = generateSequence(e) { it.cause }.last()
+        CrashLog.append("Erreur interceptée dans l'assistant", e)
+        val message = when (e) {
+            is ExceptionInInitializerError, is LinkageError, is VirtualMachineError ->
+                "Erreur interne de l'assistant (${root.javaClass.simpleName}). L'application reste ouverte ; utilisez « Copier le journal » dans Réglages."
+            else -> e.message?.takeIf { it.isNotBlank() } ?: root.message ?: e.toString()
+        }
+        try {
+            status.setTextColor(Ui.ACCENT)
+            status.text = "Erreur : $message"
+            say("Assistant", message)
+        } catch (_: Throwable) {}
+    }
+
     private fun runTask(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -279,8 +299,11 @@ class AssistantPanel(
             try { action() }
             catch (_: TimeoutCancellationException) { status.text = "Opération annulée ou délai dépassé." }
             catch (_: CancellationException) { status.text = "Opération annulée ou délai dépassé." }
-            catch (e: Exception) { status.text = "Erreur : " + e.message; say("Assistant", e.message ?: e.toString()) }
-            finally { active = null; busy = false; updateControls(); rebuildCatalog() }
+            catch (e: Throwable) { showFailure(e) }
+            finally {
+                active = null; busy = false
+                try { updateControls(); rebuildCatalog() } catch (t: Throwable) { CrashLog.append("Erreur après une tâche de l'assistant", t) }
+            }
         }
     }
 
@@ -639,7 +662,8 @@ class AssistantPanel(
         if (user.isEmpty()) { if (forceEdit) status.text = "Écris d’abord la modification souhaitée."; return }
         instruction.setText("")
         say("Toi", user)
-        if (forceEdit || PromptTools.wantsEdit(user)) runTask { editOne(user) } else runTask { chatAsync(user, false) }
+        val edit = forceEdit || try { PromptTools.wantsEdit(user) } catch (t: Throwable) { CrashLog.append("Détection de modification impossible", t); false }
+        if (edit) runTask { editOne(user) } else runTask { chatAsync(user, false) }
     }
 
     private fun clearProposal(label: String? = null) {
