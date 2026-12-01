@@ -242,7 +242,7 @@ internal static class OllamaAssistant
             var user=instruction.Text.Trim();
             if(user.Length==0){if(forceEdit)status.Text="Écris d’abord la modification souhaitée.";return;}
             instruction.Clear();Say("Toi",user);
-            bool wantsEdit=forceEdit||Regex.IsMatch(user,@"(?i)(?:modifi\w*|corrig\w*|amélior\w*|amelior\w*|ajout\w*|retir\w*|supprim\w*|remplac\w*|chang\w*|optimis\w*|réécri\w*|reecri\w*|enlev\w*|vire\w*|rewrite|edit|improve|change|remove|delete)\b");
+            bool wantsEdit=forceEdit||Regex.IsMatch(user,@"(?i)(?:modifi\w*|corrig\w*|amélior\w*|amelior\w*|ajout\w*|retir\w*|supprim\w*|remplac\w*|chang\w*|optimis\w*|réécri\w*|reecri\w*|enlev\w*|vire\w*|rewrite|edit|improve|change|remove|delete|ne met pas|pas de tag|français|francais)\b");
             if(wantsEdit)await RunAsync(t=>EditOneAsync(user,t));
             else await RunAsync(t=>ChatAsync(user,false,t));
         }
@@ -289,7 +289,7 @@ internal static class OllamaAssistant
                     if(!danbooru.Contains(hit, StringComparer.OrdinalIgnoreCase)) danbooru.Add(hit);
                 if(danbooru.Count>=12) break;
             }
-            string deterministic=DeterministicEdit(target.Text, user, danbooru)??"";
+            string deterministic=StripFrench(target.Text, user)??DeterministicEdit(target.Text, user, danbooru)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -408,6 +408,18 @@ internal static class OllamaAssistant
             bool askedSex=Regex.IsMatch(request,@"(?i)sex|fuck|anal|vaginal|penetration|fingering|footjob");
             if(!askedSex&&Regex.IsMatch(tag,@"(?i)\b(sex|fuck|fingering|footjob|insertion|penetration)\b")) return true;
             return false;
+        }
+
+        static string? StripFrench(string original, string request)
+        {
+            if(!Regex.IsMatch(request,@"(?i)fran[cç]ais|french|pas de tag|ne met pas")) return null;
+            var tags=SplitTags(original).Where(t=>!LooksFrench(t)).ToList();
+            return string.Join(", ", tags);
+        }
+        static bool LooksFrench(string tag)
+        {
+            if(Regex.IsMatch(tag,@"[àâäéèêëïîôùûüçœÀÂÄÉÈÊËÏÎÔÙÛÜÇŒ]")) return true;
+            return Regex.IsMatch(tag,@"(?i)^(gêné|gene|timide|rouge|peau|cheveux|yeux|gros|énorme|enorme|fesses|seins)$");
         }
         static string? DeterministicEdit(string original, string request, IReadOnlyList<string> danbooru)
         {
