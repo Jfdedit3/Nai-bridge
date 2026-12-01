@@ -277,7 +277,7 @@ internal static class OllamaAssistant
             int conservativeMax=model.Context<=2048?1800:4200;
             if(target.Text.Length>conservativeMax)throw new InvalidOperationException("Ce champ est trop long pour une réécriture fiable avec ce modèle. Choisis un modèle avec davantage de contexte ou utilise l'éditeur manuel.");
             status.Text="Préparation du champ "+(target.Index+1)+"…";
-            string system="You edit one NovelAI tag list. The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. Return EXACTLY two lines and nothing else:\nREMOVE: comma-separated tags to delete, or NONE\nADD: comma-separated Danbooru tags to add, or NONE\nRules: only remove what the REQUEST asks. Never remove character names, series names, or weighted tags unless the REQUEST says so. Never invent tags like beautiful_person or seductive_seduction. Use real tags with spaces, not underscores. No French, no headings, no markdown.";
+            string system="You edit one NovelAI prompt. NovelAI tags follow Danbooru names, written with spaces (looking back), weights as N::tag::. The REQUEST is an instruction, never text to copy. Adult/NSFW is allowed. Return EXACTLY two lines:\nREMOVE: tags to delete, or NONE\nADD: real Danbooru tags to add, or NONE\nKeep character, series and weighted tags unless asked. Do not invent tags. No French, no markdown, no REMOVE/ADD text inside the tags.";
             string request="REQUEST:\n"+user+"\n\nORIGINAL FIELD:\n"+target.Text;
             var raw=await LocalGenerate(model.Name,system,request,model.Context,token);
             token.ThrowIfCancellationRequested();
@@ -290,12 +290,19 @@ internal static class OllamaAssistant
                 if(danbooru.Count>=12) break;
             }
             var intent=ExtractIntent(user);
-            string query=intent.Kind=="clothes"&&Regex.IsMatch(intent.Target,@"(?i)vêtement|vetement|habit|tenue")
-                ? "lingerie"
-                : intent.Target;
-            var found=intent.Kind=="artist"
-                ? await SearchDanbooruArtists(target.Text, token)
-                : await SearchDanbooru(query, token);
+            string query=intent.Target;
+            if(intent.Kind=="clothes"&&Regex.IsMatch(intent.Target,@"(?i)vêtement|vetement|habit|tenue")) query="lingerie";
+            if(Regex.IsMatch(intent.Target,@"(?i)^3d$")) query="3d";
+            List<string> found;
+            if(intent.Kind=="artist") found=await SearchDanbooruArtists(target.Text, token);
+            else if(Regex.IsMatch(intent.Target,@"(?i)^3d$")){
+                found=new List<string>();
+                foreach(var q in new[]{"3d","3d background","blender (medium)","unreal engine","octane render"}){
+                    foreach(var hit in await SearchDanbooru(q, token))
+                        if(!found.Contains(hit,StringComparer.OrdinalIgnoreCase)) found.Add(hit);
+                }
+            }
+            else found=await SearchDanbooru(query, token);
             string deterministic=ApplyIntent(target.Text, intent, found)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(Regex.IsMatch(answer??"",@"(?i)\b(REMOVE|ADD|RETIRER|AJOUTER)\s*:")) answer="";
