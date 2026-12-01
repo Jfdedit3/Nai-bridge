@@ -36,7 +36,7 @@ Deux moteurs, au choix dans la liste en haut du panneau Assistant. Le bouton « 
   | Llama 3.2 3B Instruct | 2,02 Go | modèle Meta officiel |
   | Gemma 2 2B Instruct | 1,71 Go | modèle Google officiel |
 
-  L'application affiche la RAM du téléphone et prévient si un modèle est trop lourd. Le téléchargement reprend un fichier partiel s'il est interrompu, affiche la progression en Mo et la vitesse, et bascule sur un miroir si Hugging Face ne répond pas. En cas d'échec, un bouton « Réessayer » apparaît. « Importer un fichier .gguf » accepte aussi un modèle déjà présent sur le téléphone.
+  L'application affiche la RAM du téléphone et prévient si un modèle est trop lourd. Le téléchargement reprend un fichier partiel s'il est interrompu, affiche la progression en Mo et la vitesse, et bascule sur un miroir si Hugging Face ne répond pas. En cas d'échec, un bouton « Réessayer » apparaît. « Importer un fichier .gguf » accepte aussi un modèle déjà présent sur le téléphone. Si un chargement échoue, un message s'affiche à la place d'un plantage ; le bouton « Copier le journal » dans Réglages permet d'envoyer le diagnostic.
 - **Ollama sur votre PC** (facultatif, pour les gros modèles Dolphin 7B à 8x7B du catalogue Windows) : sur le PC, lancez `OLLAMA_HOST=0.0.0.0 ollama serve`, puis indiquez `http://<IP-du-PC>:11434` dans Réglages. Le téléphone et le PC doivent être sur le même réseau.
 
 ## Identifiants Rule34

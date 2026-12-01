@@ -89,6 +89,13 @@ class SettingsActivity : ComponentActivity() {
         }
         root.addView(Ui.row(this, reset), Ui.lp(top = Ui.dp(this, 8)))
 
+        section("Journal des erreurs")
+        note("Si l'application plante en chargeant un modèle, copiez ce journal et envoyez-le pour le diagnostic. Il ne contient pas vos identifiants.")
+        val copyLog = Ui.button(this, "Copier le journal") {
+            status.text = if (CrashLog.copyToClipboard(this)) "Journal copié dans le presse-papiers." else "Aucun journal pour le moment."
+        }
+        root.addView(Ui.row(this, copyLog), Ui.lp(top = Ui.dp(this, 8)))
+
         section("À propos")
         note("Inférence sur le téléphone : llama.cpp (licence MIT), modèles GGUF téléchargés depuis Hugging Face. Code source : github.com/${BuildConfig.GITHUB_REPO}")
         val close = Ui.button(this, "Fermer") { finish() }
