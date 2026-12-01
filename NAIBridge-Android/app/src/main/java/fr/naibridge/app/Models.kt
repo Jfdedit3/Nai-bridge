@@ -13,6 +13,12 @@ data class LocalModel(
 ) {
     val url get() = "https://huggingface.co/$repo/resolve/main/$file?download=true"
     val page get() = "https://huggingface.co/$repo"
+    /** Primary Hugging Face URL, then the same path without ?download=true, then the hf-mirror.com entry. */
+    val sources get() = listOf(
+        url,
+        "https://huggingface.co/$repo/resolve/main/$file",
+        "https://hf-mirror.com/$repo/resolve/main/$file?download=true",
+    )
 }
 
 /** Ollama models, same catalog as the Windows assistant (used with a remote Ollama server). */

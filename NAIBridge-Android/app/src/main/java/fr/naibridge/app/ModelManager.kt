@@ -6,7 +6,6 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -15,9 +14,20 @@ import java.security.MessageDigest
 /** Downloads, verifies and stores GGUF models in the app's private external storage. */
 class ModelManager(private val context: Context, private val prefs: AppPrefs) {
     val dir: File = File(context.getExternalFilesDir(null) ?: context.filesDir, "models").apply { mkdirs() }
-    private val downloads = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+
+    init {
+        // android-1002 used DownloadManager with a file:// URI in the app's private folder.
+        // On Android 10+ that job often stays at 0 octet; drop any leftover system download.
+        val legacy = prefs.downloadId
+        if (legacy >= 0) {
+            try { (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(legacy) } catch (_: Exception) { }
+            prefs.downloadId = -1
+        }
+    }
 
     fun file(model: LocalModel) = File(dir, model.file)
+
+    fun part(model: LocalModel) = File(dir, model.file + ".part")
 
     fun installedPath(model: LocalModel): String? {
         val f = file(model)
@@ -64,65 +74,47 @@ class ModelManager(private val context: Context, private val prefs: AppPrefs) {
         }
     }
 
-    fun start(model: LocalModel): Long {
-        val part = File(dir, model.file + ".part")
-        part.delete()
-        val request = DownloadManager.Request(Uri.parse(model.url))
-            .setTitle("NAI Bridge — " + model.label)
-            .setDescription("Modèle IA (" + ModelChoice.gb(model.bytes) + ")")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationUri(Uri.fromFile(part))
-            .setAllowedOverMetered(true)
-            .addRequestHeader("User-Agent", Http.USER_AGENT)
-        val id = downloads.enqueue(request)
-        prefs.downloadId = id
+    /** Remembers which model should be fetched (or resumed from its .part file). */
+    fun start(model: LocalModel) {
+        val current = prefs.downloadModel
+        if (current.isNotEmpty() && current != model.id) {
+            Catalog.local.firstOrNull { it.id == current }?.let { part(it).delete() }
+        }
         prefs.downloadModel = model.id
-        return id
     }
 
     fun cancel() {
-        val id = prefs.downloadId
-        if (id >= 0) downloads.remove(id)
-        prefs.downloadId = -1
+        val model = pending()
         prefs.downloadModel = ""
+        model?.let { part(it).delete() }
     }
 
-    fun pending(): LocalModel? = if (prefs.downloadId >= 0) Catalog.local.firstOrNull { it.id == prefs.downloadModel } else null
+    fun pending(): LocalModel? {
+        val id = prefs.downloadModel
+        if (id.isNotEmpty()) return Catalog.local.firstOrNull { it.id == id }
+        return Catalog.local.firstOrNull { part(it).exists() }
+    }
 
-    /** Follows the DownloadManager job, then checks size and SHA-256 before making the model available. */
+    /** Fetches the model (resuming a .part file when present), then checks size and SHA-256. */
     suspend fun await(model: LocalModel, progress: (Int, String) -> Unit) {
-        val id = prefs.downloadId
-        if (id < 0) throw IllegalStateException("Aucun téléchargement en cours.")
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val state = withContext(Dispatchers.IO) {
-                downloads.query(DownloadManager.Query().setFilterById(id))?.use { c ->
-                    if (!c.moveToFirst()) null else Triple(
-                        c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
-                        c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
-                        c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)))
-                }
-            } ?: run { prefs.downloadId = -1; throw IllegalStateException("Téléchargement annulé.") }
-            val (status, done, reason) = state
-            when (status) {
-                DownloadManager.STATUS_SUCCESSFUL -> break
-                DownloadManager.STATUS_FAILED -> { cancel(); throw IllegalStateException("Échec du téléchargement (code $reason). Vérifiez la connexion et l'espace libre.") }
-                DownloadManager.STATUS_PAUSED -> progress(pct(done, model.bytes), "En pause (réseau ou Wi-Fi requis) — " + ModelChoice.gb(done) + " / " + ModelChoice.gb(model.bytes))
-                else -> progress(pct(done, model.bytes), "Téléchargement — " + ModelChoice.gb(done) + " / " + ModelChoice.gb(model.bytes))
-            }
-            delay(1000)
+        start(model)
+        val part = part(model)
+        Http.downloadResumable(model.sources, part, model.bytes) { p ->
+            withContext(Dispatchers.Main) { progress(p.percent(), p.label()) }
         }
-        prefs.downloadId = -1
-        prefs.downloadModel = ""
-        val part = File(dir, model.file + ".part")
-        if (!part.exists() || part.length() != model.bytes) { part.delete(); throw IllegalStateException("Fichier incomplet, recommencez le téléchargement.") }
-        progress(100, "Vérification SHA-256…")
+        if (!part.exists() || part.length() != model.bytes) {
+            part.delete()
+            throw IllegalStateException("Fichier incomplet, recommencez le téléchargement.")
+        }
+        withContext(Dispatchers.Main) { progress(100, "Vérification SHA-256…") }
         val hash = sha256(part)
-        if (!hash.equals(model.sha256, true)) { part.delete(); throw IllegalStateException("Empreinte SHA-256 incorrecte : fichier supprimé.") }
-        if (!part.renameTo(file(model))) throw IllegalStateException("Impossible d'enregistrer le modèle.")
+        if (!hash.equals(model.sha256, true)) {
+            part.delete()
+            throw IllegalStateException("Empreinte SHA-256 incorrecte : fichier supprimé.")
+        }
+        Http.rename(part, file(model))
+        prefs.downloadModel = ""
     }
-
-    private fun pct(done: Long, total: Long) = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 100) else 0
 
     private suspend fun sha256(file: File): String = withContext(Dispatchers.IO) {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -161,11 +153,14 @@ class ModelManager(private val context: Context, private val prefs: AppPrefs) {
                 }
             }
         } ?: throw IllegalStateException("Fichier illisible.")
-        if (!part.renameTo(target)) throw IllegalStateException("Impossible d'enregistrer le modèle.")
+        Http.rename(part, target)
         target
     }
 
     fun delete(choice: ModelChoice.Local) {
         choice.path?.let { File(it).delete() }
+        if (!choice.custom) {
+            Catalog.local.firstOrNull { it.id == choice.model.id }?.let { part(it).delete() }
+        }
     }
 }

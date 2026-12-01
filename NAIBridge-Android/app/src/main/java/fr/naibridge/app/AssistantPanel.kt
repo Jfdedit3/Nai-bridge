@@ -81,6 +81,12 @@ class AssistantPanel(
     private val status = Ui.text(ctx, "Préparation de l'assistant…", 12f, Ui.MUTED)
 
     private val downloadButton = Ui.button(ctx, "Télécharger un modèle", Ui.GREEN) { openModelManager() }
+    private val retryButton = Ui.button(ctx, "Réessayer", Ui.GREEN) { lastFailed?.let { runTask { resumeDownload(it) } } }.apply { visibility = View.GONE }
+    private val cancelDownloadButton = Ui.button(ctx, "Annuler le téléchargement") {
+        models.cancel()
+        active?.cancel()
+    }.apply { visibility = View.GONE }
+    private val failBanner = Ui.text(ctx, "", 13f, Ui.ACCENT).apply { visibility = View.GONE }
     private val analyze = Ui.button(ctx, "Analyser la page") { runTask { chatAsync("Analyse les prompts actuels et demande-moi ce que je veux faire.", true) } }
     private val contextButton = Ui.button(ctx, "Modifier les champs") { runTask { editFieldsManually() } }
     private val editByAi = Ui.button(ctx, "Modifier avec IA") { scope.launch { send(true) } }
@@ -100,6 +106,8 @@ class AssistantPanel(
     private var proposalTarget: NovelPage.Editor? = null
     private val history = mutableListOf<ChatMessage>()
     private var internetOpen = false
+    private var downloading = false
+    private var lastFailed: LocalModel? = null
     var visible = true
 
     private var catalogDialog: AlertDialog? = null
@@ -128,6 +136,8 @@ class AssistantPanel(
         modelBar.addView(emptyCta, Ui.lp(top = Ui.dp(ctx, 4)))
         modelBar.addView(downloadButton, Ui.lp(top = Ui.dp(ctx, 6)))
         modelBar.addView(progress, Ui.lp(top = Ui.dp(ctx, 4)))
+        modelBar.addView(failBanner, Ui.lp(top = Ui.dp(ctx, 4)))
+        modelBar.addView(Ui.row(ctx, cancelDownloadButton, retryButton), Ui.lp(top = Ui.dp(ctx, 4)))
         modelBar.addView(ramInfo, Ui.lp(top = Ui.dp(ctx, 2)))
         val internetToggle = Ui.button(ctx, "Options Internet") {
             internetOpen = !internetOpen
@@ -237,7 +247,12 @@ class AssistantPanel(
         val choice = selected
         val hasInstalled = choices.any { it.installed }
         modelSpinner.visibility = if (hasInstalled) View.VISIBLE else View.GONE
-        emptyCta.visibility = if (hasInstalled) View.GONE else View.VISIBLE
+        emptyCta.visibility = if (hasInstalled || downloading || lastFailed != null) View.GONE else View.VISIBLE
+        failBanner.visibility = if (lastFailed != null && !downloading) View.VISIBLE else View.GONE
+        retryButton.visibility = if (lastFailed != null && !busy) View.VISIBLE else View.GONE
+        cancelDownloadButton.visibility = if (downloading) View.VISIBLE else View.GONE
+        retryButton.isEnabled = !busy
+        cancelDownloadButton.isEnabled = downloading
         contextButton.isEnabled = !busy
         editByAi.isEnabled = !busy && ready
         modelSpinner.isEnabled = !busy
@@ -250,7 +265,7 @@ class AssistantPanel(
         stop.isEnabled = busy
         copy.isEnabled = !busy && output.text.isNotBlank()
         apply.isEnabled = !busy && proposalTarget != null && proposalSnapshot != null && output.text.isNotBlank()
-        listOf(contextButton, editByAi, downloadButton, generate, analyze, stop, copy, apply).forEach { it.alpha = if (it.isEnabled) 1f else 0.45f }
+        listOf(contextButton, editByAi, downloadButton, retryButton, cancelDownloadButton, generate, analyze, stop, copy, apply).forEach { it.alpha = if (it.isEnabled) 1f else 0.45f }
         if (!busy && (status.text == "Préparation de l'assistant…" || status.text.startsWith("Aucun modèle") || status.text.startsWith("Modèle prêt") || status.text.startsWith("Sélectionnez un modèle"))) {
             readyHint()
         }
@@ -347,7 +362,7 @@ class AssistantPanel(
         root.addView(dialogProgress, Ui.lp(top = Ui.dp(ctx, 8)))
         root.addView(dialogStatus)
 
-        root.addView(Ui.button(ctx, "Importer un .gguf") { runTask { importModel() } }, Ui.lp(top = Ui.dp(ctx, 10)))
+        root.addView(Ui.button(ctx, "Importer un fichier .gguf") { runTask { importModel() } }, Ui.lp(top = Ui.dp(ctx, 10)))
         root.addView(Ui.button(ctx, "Serveur Ollama…") { catalogDialog?.dismiss(); host.openSettings() }, Ui.lp(top = Ui.dp(ctx, 6)))
 
         val scroll = ScrollView(ctx).apply {
@@ -532,6 +547,7 @@ class AssistantPanel(
         } ?: run {
             if (!Ui.confirm(ctx, "Télécharger", "Télécharger ${model.label} (${ModelChoice.gb(model.bytes)}) depuis Hugging Face ?\nLe Wi-Fi est conseillé.")) return
         }
+        lastFailed = null
         models.start(model)
         rebuildCatalog()
         resumeDownload(model)
@@ -552,16 +568,35 @@ class AssistantPanel(
     }
 
     private suspend fun resumeDownload(model: LocalModel) {
+        downloading = true
+        lastFailed = null
+        failBanner.text = ""
+        updateControls()
         try {
             models.await(model) { pct, text -> reportProgress(pct, model.label + " : " + text) }
         } catch (e: CancellationException) {
-            val cancelDownload = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                Ui.confirm(ctx, "Téléchargement", "Annuler aussi le téléchargement de ${model.label} ?", "Annuler le téléchargement", "Continuer en arrière-plan")
-            }
-            if (cancelDownload) models.cancel()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { models.cancel() }
             hideProgress()
+            downloading = false
+            status.setTextColor(Ui.MUTED)
+            status.text = "Téléchargement annulé."
+            updateControls()
             throw e
+        } catch (e: Exception) {
+            lastFailed = model
+            downloading = false
+            hideProgress()
+            val message = e.message ?: e.toString()
+            failBanner.text = "Échec du téléchargement de ${model.label} : $message"
+            status.setTextColor(Ui.ACCENT)
+            status.text = "Échec : $message"
+            say("Assistant", "Le téléchargement de ${model.label} a échoué : $message Appuyez sur « Réessayer », ou importez un fichier .gguf déjà présent sur le téléphone.")
+            updateControls()
+            rebuildCatalog()
+            return
         }
+        downloading = false
+        lastFailed = null
         prefs.selectedModel = "local:" + model.id
         started = false
         history.clear()
@@ -571,6 +606,7 @@ class AssistantPanel(
         status.setTextColor(Ui.MUTED)
         status.text = "${model.label} installé et vérifié."
         say("Assistant", "${model.label} est installé sur le téléphone. J'analyserai la page dès que les champs NovelAI seront visibles.")
+        updateControls()
     }
 
     private suspend fun deleteLocal(choice: ModelChoice.Local) {
