@@ -17,6 +17,7 @@ import java.io.File
 class LlmClient(private val context: Context, private val prefs: AppPrefs) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val engine = Dispatchers.IO.limitedParallelism(1)
+    private val ipc = LlmEngine(context)
     private var loadedPath: String? = null
 
     val ollamaUrl get() = prefs.ollamaUrl
@@ -92,22 +93,22 @@ class LlmClient(private val context: Context, private val prefs: AppPrefs) {
         }
         return withTimeout(8 * 60_000) {
             coroutineScope {
-                val watcher = launch { try { awaitCancellation() } finally { try { LlamaNative.nativeCancel() } catch (_: Throwable) {} } }
+                val watcher = launch { try { awaitCancellation() } finally { try { ipc.cancel() } catch (_: Throwable) {} } }
                 try {
                     withContext(engine) {
                         try {
                             post(status, "Chargement du modèle…")
-                            LlamaNative.ensureInit(context.applicationInfo.nativeLibraryDir)
+                            ipc.ensureReady()
                             if (loadedPath != path) {
                                 post(status, "Chargement de ${choice.name} en mémoire…")
                                 loadedPath = null
-                                if (!LlamaNative.nativeLoad(path)) {
+                                if (!ipc.load(path)) {
                                     throw IllegalStateException("Impossible de charger le modèle (fichier abîmé ou mémoire insuffisante).")
                                 }
                                 loadedPath = path
                             }
                             val contextSize = o.context.coerceIn(512, 2048)
-                            val result = LlamaNative.nativeGenerate(
+                            val result = ipc.generate(
                                 messages.map { it.role }.toTypedArray(), messages.map { it.content }.toTypedArray(),
                                 contextSize, o.numPredict, o.temperature, o.topP, o.repeatPenalty, o.repeatLastN,
                             ) { generated, prompt ->
@@ -122,7 +123,7 @@ class LlmClient(private val context: Context, private val prefs: AppPrefs) {
                         } catch (t: Throwable) {
                             CrashLog.append("Échec du modèle ${choice.name}", t)
                             loadedPath = null
-                            try { LlamaNative.nativeUnload() } catch (_: Throwable) {}
+                            try { ipc.unload() } catch (_: Throwable) {}
                             throw IllegalStateException(frenchLoadError(t), t)
                         }
                     }
@@ -139,6 +140,8 @@ class LlmClient(private val context: Context, private val prefs: AppPrefs) {
         return when {
             t is UnsatisfiedLinkError || "unsatisfied" in lower || "dlopen" in lower || "libc++" in lower ->
                 "Le moteur IA n'a pas pu démarrer (bibliothèque native manquante ou incompatible avec ce téléphone)."
+            "a planté" in lower || "sigill" in lower || "sigsegv" in lower || "nativecrash" in lower || "native crash" in lower ->
+                t.message ?: "Le moteur IA a planté. Utilisez « Copier le journal » dans Réglages."
             "out of memory" in lower || "mémoire" in lower ->
                 "Mémoire insuffisante pour charger ce modèle. Essayez le modèle 1B, fermez les autres applications, puis réessayez."
             else -> msg.ifBlank { "Le modèle n'a pas pu être utilisé." }
@@ -151,7 +154,7 @@ class LlmClient(private val context: Context, private val prefs: AppPrefs) {
 
     fun unloadLocal() {
         CoroutineScope(engine).launch {
-            if (loadedPath != null) { LlamaNative.nativeUnload(); loadedPath = null }
+            if (loadedPath != null) { ipc.unload(); loadedPath = null }
         }
     }
 

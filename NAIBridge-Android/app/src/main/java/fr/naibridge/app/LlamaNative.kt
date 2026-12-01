@@ -1,6 +1,6 @@
 package fr.naibridge.app
 
-/** JNI bridge to llama.cpp (see src/main/cpp/nai_llama.cpp). */
+/** JNI bridge to llama.cpp. Only call this from the :llm process (LlmService). */
 object LlamaNative {
     fun interface ProgressListener {
         /** generated = tokens produced so far, promptTokens = prompt tokens processed. */
@@ -10,19 +10,16 @@ object LlamaNative {
     @Volatile private var initialized = false
 
     @Synchronized
-    fun ensureInit(nativeLibDir: String) {
+    fun ensureInit(nativeLibDir: String, crashLogPath: String) {
         if (initialized) return
         try {
-            // Load dependencies first. libc++_shared must be in the APK; without it,
-            // loadLibrary("nai_llama") throws UnsatisfiedLinkError on first use.
             loadOptional("c++_shared")
-            loadOptional("omp")
             loadOptional("ggml-base")
             loadOptional("ggml")
             loadOptional("llama")
             loadOptional("llama-common")
             System.loadLibrary("nai_llama")
-            nativeInit(nativeLibDir)
+            nativeInit(nativeLibDir, crashLogPath)
             initialized = true
             try { CrashLog.append("llama.cpp prêt. ${nativeSystemInfo()}") } catch (_: Throwable) {}
         } catch (t: Throwable) {
@@ -42,7 +39,7 @@ object LlamaNative {
         }
     }
 
-    external fun nativeInit(nativeLibDir: String)
+    external fun nativeInit(nativeLibDir: String, crashLogPath: String)
     external fun nativeSystemInfo(): String
     external fun nativeLoad(path: String): Boolean
     external fun nativeUnload()
