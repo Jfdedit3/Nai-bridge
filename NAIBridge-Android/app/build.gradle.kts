@@ -77,8 +77,11 @@ android {
                     "-DLLAMA_OPENSSL=OFF",
                     "-DLLAMA_CURL=OFF",
                     "-DGGML_NATIVE=OFF",
-                    "-DGGML_BACKEND_DL=ON",
-                    "-DGGML_CPU_ALL_VARIANTS=ON",
+                    "-DGGML_BACKEND_DL=OFF",
+                    "-DGGML_CPU_ALL_VARIANTS=OFF",
+                    "-DGGML_CPU_ARM_ARCH=armv8-a",
+                    "-DGGML_CPU_KLEIDIAI=OFF",
+                    "-DGGML_OPENMP=OFF",
                     "-DGGML_LLAMAFILE=OFF",
                     "-DANDROID_STL=c++_shared",
                 )

@@ -1,11 +1,15 @@
 // On-device inference for NAI Bridge (Android), built on llama.cpp.
 // One model is kept loaded; each request gets a fresh context so requests never share state.
 #include <android/log.h>
+#include <fcntl.h>
 #include <jni.h>
+#include <signal.h>
+#include <ucontext.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <exception>
 #include <mutex>
 #include <string>
@@ -24,6 +28,98 @@ static std::mutex g_lock;
 static llama_model *g_model = nullptr;
 static std::atomic<bool> g_cancel{false};
 static bool g_backend_ready = false;
+
+// Async-signal-safe crash log so a SIGILL/SIGSEGV is written before the :llm
+// process dies. The UI process then reads this file and shows a French error.
+static char g_crash_path[512];
+static int g_crash_fd = -1;
+static struct sigaction g_prev_crash[32];
+
+static void crash_write(int fd, const char *s) {
+    if (fd < 0 || !s) return;
+    size_t n = strlen(s);
+    while (n > 0) {
+        ssize_t w = write(fd, s, n);
+        if (w <= 0) break;
+        s += (size_t) w;
+        n -= (size_t) w;
+    }
+}
+
+static void crash_write_dec(int fd, long v) {
+    char buf[32];
+    int i = 0;
+    if (v < 0) { crash_write(fd, "-"); v = -v; }
+    if (v == 0) buf[i++] = '0';
+    while (v > 0 && i < (int) sizeof(buf) - 1) { buf[i++] = (char) ('0' + (v % 10)); v /= 10; }
+    for (int a = 0, b = i - 1; a < b; a++, b--) { char tmp = buf[a]; buf[a] = buf[b]; buf[b] = tmp; }
+    buf[i] = 0;
+    crash_write(fd, buf);
+}
+
+static void crash_write_hex(int fd, unsigned long v) {
+    crash_write(fd, "0x");
+    char buf[17];
+    const char *digits = "0123456789abcdef";
+    for (int i = 15; i >= 0; i--) { buf[15 - i] = digits[(v >> (i * 4)) & 0xF]; }
+    buf[16] = 0;
+    crash_write(fd, buf);
+}
+
+static const char *signal_name(int sig) {
+    switch (sig) {
+        case SIGILL: return "SIGILL";
+        case SIGSEGV: return "SIGSEGV";
+        case SIGABRT: return "SIGABRT";
+        case SIGBUS: return "SIGBUS";
+        case SIGFPE: return "SIGFPE";
+        default: return "signal";
+    }
+}
+
+static void handle_native_crash(int sig, siginfo_t *info, void *uc) {
+    int fd = g_crash_fd;
+    if (fd < 0 && g_crash_path[0]) fd = open(g_crash_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) {
+        crash_write(fd, "\nNATIVE_CRASH signal=");
+        crash_write_dec(fd, sig);
+        crash_write(fd, " ");
+        crash_write(fd, signal_name(sig));
+        crash_write(fd, " addr=");
+        crash_write_hex(fd, (unsigned long) (info ? info->si_addr : nullptr));
+#if defined(__aarch64__)
+        if (uc) {
+            auto *ctx = (ucontext_t *) uc;
+            crash_write(fd, " pc=");
+            crash_write_hex(fd, (unsigned long) ctx->uc_mcontext.pc);
+        }
+#endif
+        crash_write(fd, "\n");
+        fsync(fd);
+        if (fd != g_crash_fd) close(fd);
+    }
+    // Re-raise so the process still dies; the UI process observes binder death.
+    if (sig >= 0 && sig < 32) sigaction(sig, &g_prev_crash[sig], nullptr);
+    raise(sig);
+}
+
+static void install_crash_handler(const char *path) {
+    if (path && path[0]) {
+        strncpy(g_crash_path, path, sizeof(g_crash_path) - 1);
+        g_crash_path[sizeof(g_crash_path) - 1] = 0;
+        if (g_crash_fd >= 0) close(g_crash_fd);
+        g_crash_fd = open(g_crash_path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    }
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = handle_native_crash;
+    sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&sa.sa_mask);
+    const int signals[] = { SIGILL, SIGSEGV, SIGABRT, SIGBUS, SIGFPE };
+    for (int s : signals) {
+        if (s >= 0 && s < 32) sigaction(s, &sa, &g_prev_crash[s]);
+    }
+}
 
 static void log_callback(ggml_log_level level, const char *text, void *) {
     if (level >= GGML_LOG_LEVEL_WARN) __android_log_print(ANDROID_LOG_WARN, TAG, "%s", text);
@@ -74,14 +170,16 @@ static bool ends_with(const std::string &value, const char *suffix) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_fr_naibridge_app_LlamaNative_nativeInit(JNIEnv *env, jobject, jstring native_lib_dir) {
+Java_fr_naibridge_app_LlamaNative_nativeInit(JNIEnv *env, jobject, jstring native_lib_dir, jstring crash_log_path) {
     try {
         std::lock_guard<std::mutex> guard(g_lock);
         if (g_backend_ready) return;
+        install_crash_handler(jstring_to_std(env, crash_log_path).c_str());
         llama_log_set(log_callback, nullptr);
-        std::string dir = jstring_to_std(env, native_lib_dir);
-        LOGI("Loading ggml backends from %s", dir.c_str());
-        ggml_backend_load_all_from_path(dir.c_str());
+        // Single conservative armv8-a backend is linked in. Do not dlopen
+        // armv8.2/armv9 variants: scoring them SIGILL'd on older CPUs.
+        (void) native_lib_dir;
+        LOGI("llama_backend_init (armv8-a, no KleidiAI, no OpenMP)");
         llama_backend_init();
         g_backend_ready = true;
     } catch (const std::exception &e) {
