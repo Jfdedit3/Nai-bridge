@@ -281,7 +281,9 @@ internal static class OllamaAssistant
             string request="REQUEST:\n"+user+"\n\nORIGINAL FIELD:\n"+target.Text;
             var raw=await LocalGenerate(model.Name,system,request,model.Context,token);
             token.ThrowIfCancellationRequested();
-            string deterministic=DeterministicEdit(target.Text, user);
+            status.Text="Recherche Danbooru…";
+            var danbooru=await SearchDanbooru(user, token);
+            string deterministic=DeterministicEdit(target.Text, user, danbooru)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -374,7 +376,26 @@ internal static class OllamaAssistant
             =>root.TryGetProperty("done_reason",out var reason)&&reason.ValueKind==JsonValueKind.String?reason.GetString()??"inconnu":"inconnu";
 
 
-        static string? DeterministicEdit(string original, string request)
+        static async Task<List<string>> SearchDanbooru(string query, CancellationToken token)
+        {
+            var list=new List<string>();
+            if(string.IsNullOrWhiteSpace(query)) return list;
+            string q=query.Replace('_',' ').Trim();
+            string url="https://danbooru.donmai.us/autocomplete.json?search[type]=tag&search[query]="+Uri.EscapeDataString(q);
+            using var client=new HttpClient{Timeout=TimeSpan.FromSeconds(12)};
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("NAIBridge/1.1 (prompt tags)");
+            using var r=await client.GetAsync(url, token);
+            if(!r.IsSuccessStatusCode) return list;
+            using var d=JsonDocument.Parse(await r.Content.ReadAsStringAsync(token));
+            foreach(var el in d.RootElement.EnumerateArray()){
+                if(!el.TryGetProperty("value",out var v)) continue;
+                string tag=(v.GetString()??"").Replace('_',' ').Trim();
+                if(tag.Length>0&&!IsGarbageTag(tag)) list.Add(tag);
+                if(list.Count>=10) break;
+            }
+            return list;
+        }
+        static string? DeterministicEdit(string original, string request, IReadOnlyList<string> danbooru)
         {
             if(string.IsNullOrWhiteSpace(original)||string.IsNullOrWhiteSpace(request)) return null;
             bool pose=Regex.IsMatch(request,@"(?i)pose|posture|position");
@@ -382,16 +403,8 @@ internal static class OllamaAssistant
             if(!(pose&&improve)) return null;
             var tags=SplitTags(original).ToList();
             var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
-            string[] add={
-                "looking back",
-                "looking back at viewer",
-                "from behind",
-                "arched back",
-                "bent over",
-                "hands on own ass",
-                "ass focus",
-                "dynamic pose"
-            };
+            var add=danbooru.Where(t=>Regex.IsMatch(t,@"(?i)(pose|looking|behind|back|bent|ass|grab|hand|arched|dynamic)")).ToList();
+            if(add.Count==0) add=new List<string>{"looking back","from behind","arched back","bent over","hands on own ass","ass focus"};
             foreach(var t in add) if(seen.Add(t)) tags.Add(t);
             // drop invented junk if it was already there
             tags=tags.Where(t=>!IsGarbageTag(t)).ToList();
