@@ -289,7 +289,9 @@ internal static class OllamaAssistant
                     if(!danbooru.Contains(hit, StringComparer.OrdinalIgnoreCase)) danbooru.Add(hit);
                 if(danbooru.Count>=12) break;
             }
-            string deterministic=SmartEdit(target.Text, user, danbooru)??"";
+            var intent=ExtractIntent(user);
+            var found=await SearchDanbooru(intent.Target, token);
+            string deterministic=ApplyIntent(target.Text, intent, found)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -413,6 +415,35 @@ internal static class OllamaAssistant
 
 
 
+
+        sealed record Intent(string Action, string Target, string Kind);
+        static Intent ExtractIntent(string request)
+        {
+            string r=request.Trim();
+            var m=Regex.Match(r,@"(?i)(?:en|par|to|into|vers|mets?|mettre|ajoute)\s+(.+)$");
+            string target=m.Success?m.Groups[1].Value.Trim().Trim('.','!'):r;
+            string kind="add";
+            if(Regex.IsMatch(r,@"(?i)vêtement|vetement|habit|tenue|outfit|clothing|bikini|nude|clothed")) kind="clothes";
+            else if(Regex.IsMatch(r,@"(?i)personnage|character|vivian|belle|makima")) kind="character";
+            else if(Regex.IsMatch(r,@"(?i)pose|scène|scene|position")) kind="scene";
+            else if(Regex.IsMatch(r,@"(?i)artist|artiste")) kind="artist";
+            string action=Regex.IsMatch(r,@"(?i)chang|remplac|modifi")?"replace":"add";
+            return new Intent(action, target, kind);
+        }
+        static string? ApplyIntent(string original, Intent intent, IReadOnlyList<string> found)
+        {
+            if(found.Count==0||string.IsNullOrWhiteSpace(intent.Target)) return null;
+            string pick=found.FirstOrDefault(t=>t.Equals(intent.Target,StringComparison.OrdinalIgnoreCase))
+                ??found.FirstOrDefault(t=>t.Contains(intent.Target,StringComparison.OrdinalIgnoreCase))
+                ??found[0];
+            if(IsGarbageTag(pick)) return null;
+            var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
+            if(intent.Kind=="clothes"||Regex.IsMatch(pick,@"(?i)nude|clothed|bikini|lingerie|dress|uniform"))
+                tags=tags.Where(t=>!IsClothing(t)).ToList();
+            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            if(seen.Add(pick)) tags.Add(pick);
+            return string.Join(", ", tags);
+        }
         static string? SmartEdit(string original, string request, IReadOnlyList<string> danbooru)
         {
             string? hit=StripFrench(original, request)??ChangeClothes(original, request)??AddArtists(original, request);
