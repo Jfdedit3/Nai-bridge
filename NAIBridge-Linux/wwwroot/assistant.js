@@ -301,7 +301,14 @@
   }
   function wantsEdit(user, force) {
     return force || /(?:modifi\w*|corrig\w*|amélior\w*|amelior\w*|ajout\w*|retir\w*|supprim\w*|remplac\w*|chang\w*|optimis\w*|réécri\w*|reecri\w*|enlev\w*|vire\w*|rewrite|edit|improve|change|remove|delete|ne met pas|pas de tag|français|francais)\b/i.test(user)
-      || /(?:\bmets?[- ]|\bmettre\b|habill|déguis|deguis|\bporte|\bwear|put (?:her|him|them) in|dress (?:her|him|them)|déshabill|deshabill|\bnue\b|\bnude\b)/i.test(user);
+      || (!isQuestion(user) && /(?:\bmets?[- ](?:lui|leur|la|le|les)\b|\b(?:lui|leur) (?:mettre|mets|met|donner|enfiler)\b|habill|déguis|deguis|\benfile|\bdonne[- ](?:lui|leur)\b|\bwear\b|put (?:her|him|them) in|dress (?:her|him|them)|déshabill|deshabill|(?:^|[^\w-])nue?(?![\w-])|\bnude\b)/i.test(user));
+  }
+  // Questions ("que penses-tu de sa tenue ?", "porte-t-elle un chapeau ?") go to the chat, never to a clothing edit.
+  function isQuestion(user) {
+    const r = user.replace(/^\s*(?:est-ce que |est ce que )?(?:tu peux|tu pourrais|peux-tu|pourrais-tu|can you|could you|please|stp|svp)\s*,?\s*/i, "");
+    return /^\s*(?:que|qu['’]|quoi|quel\w*|est-ce|est ce|décri|decri|explique|analyse|pourquoi|comment|combien|what|which|why|how|describe|explain|is she|is he|does she|does he|do you)(?![\wà-ÿ])/i.test(r)
+      || /[a-zà-ÿ]+-t-(?:elle|il|on)\b|\bporte-(?:elle|il)\b/i.test(r)
+      || /(?:^|[^\wà-ÿ])(?:garde|garder|conserve|keep)(?![\wà-ÿ])/i.test(r);
   }
   async function sendUser(forceEdit) {
     const box = document.getElementById("nai-bridge-input");

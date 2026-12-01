@@ -9,6 +9,7 @@ on:
       - 'NAIBridge-Windows-DotNet/ui/**'
       - 'NAIBridge-Windows-DotNet/direct-import.js'
       - '.github/workflows/android.yml'
+      - 'tests/clothing-cases.json'
 
 permissions:
   contents: write

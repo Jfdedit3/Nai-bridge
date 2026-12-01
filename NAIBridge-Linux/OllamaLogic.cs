@@ -71,8 +71,9 @@ internal static class OllamaLogic
         "Return ONLY the complete new prompt as a single comma-separated line of tags. " +
         "Do not explain. Do not use markdown, code fences, or quotes. Do not write NONE, REMOVE, or ADD. " +
         "Keep character, series and weighted tags unless the user asks to remove them. " +
-        "If the REQUEST changes the outfit or clothes (change de tenue, mets-lui, habille-la, wear, outfit), it is a REPLACEMENT: " +
-        "delete EVERY clothing tag of the ORIGINAL (outfits, uniforms, dresses, tops, legwear, footwear, headwear, gloves, weighted ones too) and write only the new outfit.\n\n" +
+        "Clothing: if the REQUEST replaces the whole outfit (change de tenue/vêtement, habille-la en…, mets-lui une robe…, wear…), " +
+        "delete every clothing tag of the ORIGINAL (weighted ones too) and write only the new outfit. If it changes ONE garment (the hat, the colour of the dress), change only that garment. " +
+        "Never delete pose/action tags (shirt lift, skirt lift…) or negative weights (-1::tag::).\n\n" +
         "Examples:\n" +
         "REQUEST: Remplis le prompt avec: 1girl, starry sky, night\nORIGINAL:\nOUTPUT: 1girl, starry sky, night\n\n" +
         "REQUEST: Add a starry sky\nORIGINAL: 1girl, looking at viewer\nOUTPUT: 1girl, looking at viewer, starry sky, night sky\n\n" +
@@ -251,22 +252,8 @@ internal static class OllamaLogic
         }
     internal static string? ChangeClothes(string original, string request)
         {
-            var replaced=ClothingLogic.Change(original, request);
-            if(replaced!=null) return replaced;
-            if(!Regex.IsMatch(request,@"(?i)vêtement|vetement|habit|clothing|tenue|outfit|bikini|maillot")) return null;
-            bool change=Regex.IsMatch(request,@"(?i)chang|remplac|modifi|autre|différent|different");
-            if(!change) return null;
-            var tags=SplitTags(original).Where(t=>!IsClothing(t)).ToList();
-            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
-            var target=Regex.Match(request,@"(?i)(?:en|par|to|into|vers)\s+(.+)$");
-            string[] add;
-            if(target.Success){
-                string asked=target.Groups[1].Value.Trim().Trim('.','!');
-                if(Regex.IsMatch(asked,@"(?i)full\s*cloth")) asked="fully clothed";
-                add=new[]{asked};
-            } else add=new[]{"lingerie","black lingerie","see-through clothes","lace trim"};
-            foreach(var t in add) if(seen.Add(t)) tags.Add(t);
-            return string.Join(", ", tags);
+            // Only what the request names; never a default/lingerie fill (see ClothingLogic).
+            return ClothingLogic.Change(original, request);
         }
     internal static bool IsClothing(string tag)
         {

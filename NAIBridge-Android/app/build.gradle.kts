@@ -151,3 +151,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
+
+// Shared clothing cases (tests/clothing-cases.json, also run by NAIBridge-Linux.Tests).
+tasks.withType<Test>().configureEach {
+    inputs.file(rootProject.file("../tests/clothing-cases.json"))
+}

@@ -1,75 +1,82 @@
 package fr.naibridge.app
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
+/** Runs the shared cases in tests/clothing-cases.json (also run by NAIBridge-Linux.Tests). */
 class ClothingTest {
-    private fun tags(s: String) = s.split(',').map { it.trim().lowercase() }
-
-    @Test fun frenchRedDressReplacesNurseOutfit() {
-        val out = Clothing.change("1girl, nurse outfit, white thighhighs, smile", "mets-lui une robe rouge")
-        assertNotNull(out)
-        val t = tags(out!!)
-        assertFalse(out, t.any { "nurse" in it || "thighhighs" in it })
-        assertTrue(out, "red dress" in t)
-        assertTrue(out, "1girl" in t && "smile" in t)
+    private val data: JSONObject by lazy {
+        val f = listOf("../../tests/clothing-cases.json", "../tests/clothing-cases.json", "tests/clothing-cases.json").map { File(it) }.first { it.exists() }
+        JSONObject(f.readText())
     }
 
-    @Test fun detectsChangeIntents() {
-        for (r in listOf("change de vêtement", "change sa tenue", "mets-lui une robe rouge", "habille-la en bikini",
-            "change her outfit to a school uniform", "make her wear a black kimono", "déshabille-la", "remplace la tenue d'infirmière par un maillot de bain bleu")) {
-            assertTrue(r, Clothing.isChange(r))
-            assertTrue(r, PromptTools.wantsEdit(r))
+    private fun list(o: JSONObject, k: String): List<String> = o.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+
+    private fun has(out: String, tag: String): Boolean {
+        val t = tag.trim().lowercase()
+        return Clothing.units(out).any { it.trim().lowercase() == t } || Clothing.leafTags(out).any { Clothing.core(it).trim().lowercase() == t }
+    }
+
+    private fun check(c: JSONObject): List<String> {
+        val errors = mutableListOf<String>()
+        val name = c.getString("name"); val req = c.getString("request"); val orig = c.getString("original")
+        fun err(msg: String) { errors += "[$name] $msg" }
+        val plan = Clothing.plan(req)
+        c.optString("mode").takeIf { it.isNotEmpty() }?.let { if (plan.mode.name != it) err("mode ${plan.mode} != $it") }
+        if (c.has("wantsEdit") && PromptTools.wantsEdit(req) != c.getBoolean("wantsEdit")) err("wantsEdit != ${c.getBoolean("wantsEdit")}")
+        if (c.has("requested") && plan.add != list(c, "requested")) err("requested ${plan.add}")
+        if (c.optBoolean("unchanged") || c.optBoolean("noDeterministic")) {
+            val out = Clothing.change(orig, req)
+            if (out != null) err("expected no deterministic change, got: $out")
         }
-        for (r in listOf("Explique-moi ce prompt", "ajoute un ciel étoilé", "change la pose", "enlève le chapeau")) assertFalse(r, Clothing.isChange(r))
-    }
-
-    @Test fun requestedTags() {
-        assertEquals(listOf("red dress"), Clothing.requestedTags("mets-lui une robe rouge"))
-        assertEquals(listOf("blue swimsuit"), Clothing.requestedTags("remplace la tenue d'infirmière par un maillot de bain bleu"))
-        assertEquals(listOf("school uniform"), Clothing.requestedTags("change her outfit to a school uniform"))
-        assertEquals(listOf("black kimono"), Clothing.requestedTags("make her wear a black kimono"))
-        assertEquals(listOf("nude"), Clothing.requestedTags("déshabille-la, toute nue"))
-    }
-
-    @Test fun weightedAndBracketedClothingIsRemoved() {
-        val original = "1girl, {nurse outfit}, [white thighhighs], 1.2::nurse cap::, 1.1::smile, nurse outfit::, high heels, long hair"
-        val out = Clothing.change(original, "change sa tenue en bikini")!!
-        assertFalse(out, out.contains("nurse") || out.contains("thighhighs") || out.contains("heels"))
-        assertTrue(out, out.contains("1.1::smile::"))
-        assertTrue(out, out.contains("long hair") && out.contains("bikini"))
-    }
-
-    @Test fun safetyNetOnModelProposal() {
-        // Model kept the old outfit and appended new clothes.
-        val fixed = Clothing.enforce("1girl, nurse outfit, white thighhighs, smile",
-            "1girl, nurse outfit, white thighhighs, smile, red dress, red high heels", "change de vêtement, mets-lui une robe rouge")
-        val t = tags(fixed)
-        assertFalse(fixed, t.any { "nurse" in it || "thighhighs" in it })
-        assertTrue(fixed, "red dress" in t && "red high heels" in t && "smile" in t)
-        // Not a clothing change: untouched.
-        assertEquals("1girl, smile, starry sky", Clothing.enforce("1girl, smile", "1girl, smile, starry sky", "ajoute un ciel étoilé"))
-    }
-
-    @Test fun genericChangeUsesCandidates() {
-        val out = Clothing.change("1girl, nurse outfit, smile", "change de vêtement", listOf("maid", "smile", "frilled apron"))!!
-        assertFalse(out, out.contains("nurse"))
-        assertTrue(out, out.contains("maid") && out.contains("frilled apron"))
-        assertEquals(null, Clothing.change("1girl, nurse outfit", "change de vêtement", emptyList()))
-        // Old clothing offered back as a candidate is never re-added.
-        assertEquals(null, Clothing.change("1girl, nurse outfit", "change de vêtement", listOf("nurse outfit")))
-    }
-
-    @Test fun clothingVocabulary() {
-        for (t in listOf("nurse outfit", "school uniform", "red dress", "pleated skirt", "white shirt", "micro bikini", "one-piece swimsuit",
-            "black lingerie", "bikini armor", "kimono", "hoodie", "leather jacket", "pants", "denim shorts", "black thighhighs", "white stockings",
-            "boots", "high heels", "witch hat", "elbow gloves", "swimwear", "2::maid::", "{{latex bodysuit}}", "(sailor collar:1.2)")) assertTrue(t, Clothing.isClothing(t))
-        for (t in listOf("1girl", "long hair", "smile", "blush", "looking at viewer", "starry sky", "masterpiece", "large breasts", "hat trick")) {
-            if (t == "hat trick") continue
-            assertFalse(t, Clothing.isClothing(t))
+        if (c.has("contains")) {
+            val out = Clothing.change(orig, req, list(c, "modelAdds"))
+            if (out == null) err("no result") else {
+                list(c, "contains").filterNot { has(out, it) }.forEach { err("missing '$it' in: $out") }
+                list(c, "absent").filter { has(out, it) }.forEach { err("unexpected '$it' in: $out") }
+            }
         }
+        if (c.has("proposal")) {
+            val prop = c.getString("proposal")
+            val out = Clothing.enforce(orig, prop, req)
+            if (c.optBoolean("enforceUnchanged")) { if (out != prop) err("enforce changed proposal: $out") }
+            else {
+                list(c, "enforceContains").filterNot { has(out, it) }.forEach { err("enforce missing '$it' in: $out") }
+                list(c, "enforceAbsent").filter { has(out, it) }.forEach { err("enforce kept '$it' in: $out") }
+            }
+        }
+        return errors
+    }
+
+    @Test fun sharedCases() {
+        val cases: JSONArray = data.getJSONArray("cases")
+        assertTrue(cases.length() >= 30)
+        val errors = (0 until cases.length()).flatMap { check(cases.getJSONObject(it)) }
+        assertTrue(errors.joinToString("\n"), errors.isEmpty())
+    }
+
+    @Test fun vocabulary() {
+        val bad = list(data, "clothing").filterNot { Clothing.isClothing(it) } + list(data, "notClothing").filter { Clothing.isClothing(it) }
+        assertTrue("misclassified: $bad", bad.isEmpty())
+    }
+
+    @Test fun questionsNeverRouteToClothingEdit() {
+        for (q in listOf("Que penses-tu de sa tenue ?", "porte-t-elle un chapeau ?", "Décris son outfit")) {
+            assertFalse(q, PromptTools.wantsEdit(q))
+            assertNull(q, Clothing.change("1girl, nurse outfit", q, listOf("bikini")))
+        }
+    }
+
+    @Test fun noDanbooruOrDefaultFill() {
+        val i = PromptTools.extractIntent("change de vêtement")
+        assertEquals("clothes", i.kind)
+        assertNull(Clothing.change("1girl, nurse outfit, smile", "change de vêtement"))
+        assertFalse((PromptTools.applyIntent("1girl, nurse outfit, smile", i, emptyList()) ?: "").contains("lingerie"))
     }
 }
