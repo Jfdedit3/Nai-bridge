@@ -289,7 +289,7 @@ internal static class OllamaAssistant
                     if(!danbooru.Contains(hit, StringComparer.OrdinalIgnoreCase)) danbooru.Add(hit);
                 if(danbooru.Count>=12) break;
             }
-            string deterministic=StripFrench(target.Text, user)??ChangeClothes(target.Text, user)??AddArtists(target.Text, user)??DeterministicEdit(target.Text, user, danbooru)??"";
+            string deterministic=SmartEdit(target.Text, user, danbooru)??"";
             string answer=!string.IsNullOrWhiteSpace(deterministic)?deterministic:ApplyDelta(target.Text, raw, user);
             if(string.IsNullOrWhiteSpace(answer)||answer.Equals(target.Text.Trim(),StringComparison.Ordinal)||answer.Length>conservativeMax*2){
                 status.Text="Aucune proposition valide — rien n’a été modifié.";
@@ -412,6 +412,33 @@ internal static class OllamaAssistant
 
 
 
+
+        static string? SmartEdit(string original, string request, IReadOnlyList<string> danbooru)
+        {
+            string? hit=StripFrench(original, request)??ChangeClothes(original, request)??AddArtists(original, request);
+            if(!string.IsNullOrWhiteSpace(hit)) return hit;
+            var tags=SplitTags(original).Where(t=>!IsGarbageTag(t)).ToList();
+            var seen=new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase);
+            int added=0;
+            if(Regex.IsMatch(request,@"(?i)qualité|qualite|quality|masterpiece|détail|detail")){
+                foreach(var t in new[]{"masterpiece","best quality","ultra detailed","absurdres"})
+                    if(seen.Add(t)){ tags.Add(t); added++; }
+            }
+            if(Regex.IsMatch(request,@"(?i)pose|posture")){
+                foreach(var t in new[]{"looking back","from behind","arched back","ass focus"})
+                    if(seen.Add(t)){ tags.Add(t); added++; }
+            }
+            if(Regex.IsMatch(request,@"(?i)expression|visage|blush")){
+                foreach(var t in new[]{"embarrassed","heavy blush","shy"})
+                    if(seen.Add(t)){ tags.Add(t); added++; }
+            }
+            foreach(var t in danbooru){
+                if(added>=6) break;
+                if(IsGarbageTag(t)||t.Contains('(')) continue;
+                if(seen.Add(t)){ tags.Add(t); added++; }
+            }
+            return added==0?null:string.Join(", ", tags);
+        }
         static string? AddArtists(string original, string request)
         {
             if(!Regex.IsMatch(request,@"(?i)tag\w*\s+artist|artiste|artist\s*tag|tags?\s+d['’]?\s*artist")) return null;
@@ -491,7 +518,7 @@ internal static class OllamaAssistant
                 foreach(var item in tags){
                     if(item.Equals("NONE",StringComparison.OrdinalIgnoreCase))continue;
                     if(isRemove) remove.Add(item);
-                    else if(!IsGarbageTag(item)) add.Add(item);
+                    else if(!IsGarbageTag(item)&&item.Length<=40&&item.Count(c=>c=='_')<3) add.Add(item);
                 }
             }
             bool askedRemove=Regex.IsMatch(request,@"(?i)supprim|retir|enlev|vire|remove|delete");
