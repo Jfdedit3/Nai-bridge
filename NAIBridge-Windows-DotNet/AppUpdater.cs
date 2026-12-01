@@ -86,15 +86,39 @@ internal static class AppUpdater
         if (Directory.Exists(extract)) Directory.Delete(extract, true);
         Directory.CreateDirectory(extract);
 
+        using var progress = new Form { Text = "Mise à jour NAI Bridge", Width = 460, Height = 140, StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        var status = new Label { Left = 16, Top = 16, Width = 410, Height = 40, Text = "Téléchargement de la mise à jour…" };
+        var bar = new ProgressBar { Left = 16, Top = 60, Width = 410, Height = 22, Style = ProgressBarStyle.Marquee };
+        progress.Controls.Add(status); progress.Controls.Add(bar);
+        progress.Show(owner);
+
         using var dl = new HttpRequestMessage(HttpMethod.Get, zipUrl);
         dl.Headers.UserAgent.ParseAdd("NAIBridge-Updater");
         dl.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         dl.Headers.Accept.ParseAdd("application/octet-stream");
         using var dlRes = await Http.SendAsync(dl, HttpCompletionOption.ResponseHeadersRead);
         dlRes.EnsureSuccessStatusCode();
+        long total = dlRes.Content.Headers.ContentLength ?? 0;
         await using (var fs = File.Create(zip))
-            await dlRes.Content.CopyToAsync(fs);
+        {
+            var buffer = new byte[65536];
+            long done = 0;
+            await using var input = await dlRes.Content.ReadAsStreamAsync();
+            int n;
+            while ((n = await input.ReadAsync(buffer)) > 0)
+            {
+                await fs.WriteAsync(buffer.AsMemory(0, n));
+                done += n;
+                if (total > 0) { bar.Style = ProgressBarStyle.Continuous; bar.Value = (int)Math.Min(100, done * 100 / total); }
+                status.Text = total > 0 ? $"Téléchargement… {done / 1_000_000.0:F1} / {total / 1_000_000.0:F1} Mo" : $"Téléchargement… {done / 1_000_000.0:F1} Mo";
+                progress.Refresh();
+            }
+        }
+        status.Text = "Extraction des fichiers…";
+        progress.Refresh();
         ZipFile.ExtractToDirectory(zip, extract, true);
+        status.Text = "Prêt. L'application va se fermer et les fichiers seront remplacés.";
+        progress.Refresh();
 
         string target = AppContext.BaseDirectory.TrimEnd('\\', '/');
         string script = Path.Combine(Path.GetTempPath(), "nai-bridge-apply.ps1");
@@ -103,10 +127,12 @@ internal static class AppUpdater
 $ErrorActionPreference = 'Stop'
 $src = '{extract.Replace("'", "''")}'
 $dst = '{target.Replace("'", "''")}'
+$log = Join-Path $env:LOCALAPPDATA 'NAIBridgeWindows\update.log'
 $pidWait = {Environment.ProcessId}
 while (Get-Process -Id $pidWait -ErrorAction SilentlyContinue) {{ Start-Sleep -Milliseconds 400 }}
 Start-Sleep -Seconds 1
 Copy-Item -Path (Join-Path $src '*') -Destination $dst -Recurse -Force
+Add-Content -LiteralPath $log -Value ((Get-Date).ToString('s') + ' fichiers remplaces dans ' + $dst)
 Start-Process -FilePath '{exe.Replace("'", "''")}'
 ");
         Process.Start(new ProcessStartInfo
